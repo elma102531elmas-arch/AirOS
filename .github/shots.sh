@@ -4,6 +4,7 @@ cap(){ sleep "$2"; adb exec-out screencap -p > "shots/$1.png"; }
 A=com.straypex.airos/.MainActivity
 adb root; sleep 3
 adb shell "date 121521502026.00" || true
+adb shell dumpsys package com.android.settings | grep -io "com.android.settings/[^ ]*\(navigation\|gesture\)[^ ]*" | sort -u
 adb install -r AIROS-Launcher/app/build/outputs/apk/debug/app-debug.apk
 adb shell cmd package set-home-activity $A
 adb shell settings put global sysui_demo_allowed 1

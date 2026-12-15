@@ -1854,10 +1854,11 @@ public class MainActivity extends Activity {
                     if (!ai.exported) continue;
                     String n = ai.name.toLowerCase(Locale.ROOT);
                     int sc = 0;
-                    if (n.contains("systemnavigation")) sc = 5;
-                    else if (n.contains("navigation") && n.contains("gesture")) sc = 4;
-                    else if (n.contains("navigationbar") || n.contains("navbar")) sc = 3;
-                    else if (n.contains("navigation")) sc = 2;
+                    if (n.contains("systemnavigation") || n.contains("navigationmode")) sc = 6;
+                    else if (n.contains("gesturesettings") && !n.contains("navigation")) sc = 5;
+                    else if (n.contains("navigationbar") || n.contains("navbar")) sc = 4;
+                    else if (n.contains("navigation") && !n.contains("gesture")) sc = 3;
+                    else if (n.contains("gesturenavigation")) sc = 1;
                     if (sc > bestScore) {
                         bestScore = sc;
                         best = ai.name;
@@ -1865,7 +1866,7 @@ public class MainActivity extends Activity {
                 }
             }
         } catch (Exception ignored) { }
-        String hint = want == 1 ? "Listeden \"Hareketle gezinme\"yi seç" : "Listeden \"3 düğmeli gezinme\"yi seç";
+        String hint = want == 1 ? "\"Sistem gezinmesi\" → \"Hareketle gezinme\"yi seç" : "\"Sistem gezinmesi\" → \"3 düğmeli gezinme\"yi seç";
         if (best != null) {
             try {
                 Intent i = new Intent();
