@@ -82,7 +82,18 @@ import android.widget.TextClock;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import android.content.pm.ActivityInfo;
+import android.content.pm.PackageInfo;
+import android.widget.Space;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
 import java.io.File;
+import java.math.BigDecimal;
+import java.math.MathContext;
+import java.text.SimpleDateFormat;
+import java.util.Date;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.text.Collator;
@@ -109,7 +120,25 @@ public class MainActivity extends Activity {
         UserHandle user;
         Bitmap bmp;
         long installed;
+        String internal;
     }
+
+    int iconStyle;
+    boolean navPending;
+    String appOpen;
+    FrameLayout appLayer, notesBox;
+    Glass.Panel appPanel;
+    View appFrom;
+    RectF appRect;
+    final HashMap<String, View> sectionViews = new HashMap<>();
+    final HashMap<String, View> iconViews = new HashMap<>();
+    // hesap makinesi durumu
+    String cCur = "0";
+    double cAcc = 0;
+    char cOp = 0;
+    boolean cFresh, cHasAcc;
+    TextView cDisp, cAc;
+    final HashMap<Character, TextView> cOps = new HashMap<>();
 
     final Locale TR = new Locale("tr", "TR");
     final ArrayList<AppItem> apps = new ArrayList<>();
@@ -175,6 +204,57 @@ public class MainActivity extends Activity {
         };
         la.registerCallback(cb, ui);
         loadApps();
+        handleDemo(getIntent());
+    }
+
+    /** Ekran görüntüsü otomasyonu için: am start --ei iconStyle 2 --es open notes ... */
+    void handleDemo(Intent it) {
+        if (it == null) return;
+        if (it.hasExtra("iconStyle")) {
+            iconStyle = it.getIntExtra("iconStyle", 1);
+            sp.edit().putInt("iconStyle", iconStyle).apply();
+            loadApps();
+        }
+        if (it.getBooleanExtra("seedNotes", false)) {
+            try {
+                JSONArray j = notes();
+                long now = System.currentTimeMillis();
+                String[] demo = {"Video fikirleri\nMinecraft texture pack incelemesi, Roblox güncelleme videosu",
+                        "Alışveriş\nKulaklık, mousepad"};
+                for (String t : demo) {
+                    JSONObject o = new JSONObject();
+                    o.put("t", t);
+                    o.put("d", now -= 3600000L * 5);
+                    j.put(o);
+                }
+                saveNotes(j);
+            } catch (Exception ignored) { }
+        }
+        final String o = it.getStringExtra("open");
+        final String to = it.getStringExtra("scrollTo");
+        final String keys = it.getStringExtra("keys");
+        if (o == null) return;
+        ui.postDelayed(() -> {
+            if (o.equals("settings")) {
+                openSettings();
+                if (to != null) ui.postDelayed(() -> {
+                    View v = sectionViews.get(to);
+                    if (v != null && settingsScroll != null) settingsScroll.smoothScrollTo(0, v.getTop() - dp(8));
+                }, 800);
+            } else if (o.equals("nav")) {
+                openNavSettings(1);
+            } else {
+                AppItem a = byKey.get("airos:" + o);
+                if (a != null) openInternal(a, iconViews.get(a.key));
+                if (keys != null) {
+                    for (int k = 0; k < keys.length(); k++) {
+                        char ch = keys.charAt(k);
+                        final String key = ch == 'x' ? "×" : ch == '/' ? "÷" : ch == '-' ? "−" : ch == '.' ? "," : String.valueOf(ch);
+                        ui.postDelayed(() -> cPress(key), 700 + k * 120L);
+                    }
+                }
+            }
+        }, 900);
     }
 
     void readPrefs() {
@@ -192,6 +272,7 @@ public class MainActivity extends Activity {
         labels = sp.getBoolean("labels", true);
         widget = sp.getBoolean("widget", true);
         lockBlur = sp.getBoolean("lockBlur", false);
+        iconStyle = sp.getInt("iconStyle", 1);
         iconPx = dp(iconDp);
         Glass.tintAlpha = glassTint();
     }
@@ -203,6 +284,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (navPending) {
+            navPending = false;
+            refreshSettings();
+        }
         if (launched) {
             launched = false;
             if (sortMode == 2) buildHome();
@@ -229,15 +314,21 @@ public class MainActivity extends Activity {
         super.onNewIntent(intent);
         hideKb();
         if (menuOpen) dismissMenu();
-        if (settingsOpen) closeSettings();
+        if (appOpen != null) closeInternal();
+        else if (settingsOpen) closeSettings();
         else if (sProg > 0f) animateSearch(0f, 0f);
         else pager.setPage(0, true);
+        handleDemo(intent);
     }
 
     @SuppressWarnings("deprecation")
     @Override
     public void onBackPressed() {
         if (menuOpen) dismissMenu();
+        else if (appOpen != null) {
+            if ("notes".equals(appOpen) && notesBox != null && notesBox.getTag() != null) showNotesList();
+            else closeInternal();
+        }
         else if (settingsOpen) closeSettings();
         else if (sProg > 0f) animateSearch(0f, 0f);
     }
@@ -266,6 +357,7 @@ public class MainActivity extends Activity {
                         wall = -1;
                         sp.edit().putInt("wall", -1).apply();
                         loadWallpaper();
+                        if (iconStyle == Icons.AIROS) loadApps();
                     }
                     refreshSettings();
                 });
@@ -335,6 +427,11 @@ public class MainActivity extends Activity {
         menuLayer.setBackground(menuDim);
         menuLayer.setOnClickListener(x -> dismissMenu());
         root.addView(menuLayer, new FrameLayout.LayoutParams(MATCH, MATCH));
+
+        appLayer = new FrameLayout(this);
+        appLayer.setVisibility(View.GONE);
+        appLayer.setClickable(true);
+        root.addView(appLayer, root.indexOfChild(menuLayer), new FrameLayout.LayoutParams(MATCH, MATCH));
 
         settingsLayer = new FrameLayout(this);
         settingsLayer.setVisibility(View.GONE);
@@ -540,6 +637,9 @@ public class MainActivity extends Activity {
         final int size = iconPx;
         final String me = getPackageName();
         final PackageManager pm = getPackageManager();
+        final int st = iconStyle;
+        final int[] ac = accentPair();
+        final UserHandle meUser = android.os.Process.myUserHandle();
         bg.execute(() -> {
             ArrayList<AppItem> list = new ArrayList<>();
             try {
@@ -559,11 +659,23 @@ public class MainActivity extends Activity {
                         Drawable d;
                         try { d = info.getBadgedIcon(0); } catch (Exception e) { d = null; }
                         if (d == null) d = pm.getDefaultActivityIcon();
-                        a.bmp = iconBmp(d, size);
+                        a.bmp = Icons.make(d, size, st, ac[0], ac[1]);
                         list.add(a);
                     }
                 }
             } catch (Exception ignored) { }
+            String[][] own = {{"settings", "AIROS"}, {"notes", "Notlar"}, {"calc", "Hesap Makinesi"}};
+            for (String[] ow : own) {
+                AppItem a = new AppItem();
+                a.internal = ow[0];
+                a.label = ow[1];
+                a.norm = norm(a.label);
+                a.key = "airos:" + ow[0];
+                a.pkg = "airos." + ow[0];
+                a.user = meUser;
+                a.bmp = Icons.internal(ow[0], size, st, ac[0], ac[1]);
+                list.add(a);
+            }
             Collator col = Collator.getInstance(TR);
             list.sort((x, y) -> col.compare(x.label, y.label));
             ui.post(() -> {
@@ -602,6 +714,22 @@ public class MainActivity extends Activity {
         shadow.recycle();
         raw.recycle();
         return out;
+    }
+
+    int[] accentPair() {
+        if (wall >= 0 && wall < Wallpapers.C.length) return new int[]{Wallpapers.C[wall][1], Wallpapers.C[wall][2]};
+        if (wallBmp != null) {
+            Bitmap one = Bitmap.createScaledBitmap(wallBmp, 1, 1, true);
+            float[] hsv = new float[3];
+            Color.colorToHSV(one.getPixel(0, 0), hsv);
+            hsv[1] = Math.min(1f, hsv[1] * 1.3f + 0.15f);
+            hsv[2] = 0.85f;
+            int a = Color.HSVToColor(hsv);
+            hsv[0] = (hsv[0] + 25f) % 360f;
+            hsv[2] = 0.45f;
+            return new int[]{a, Color.HSVToColor(hsv)};
+        }
+        return new int[]{Wallpapers.C[0][1], Wallpapers.C[0][2]};
     }
 
     String norm(String s) {
@@ -676,6 +804,7 @@ public class MainActivity extends Activity {
         int keep = pager.page;
         pager.removeAllViews();
         widgetPanel = null;
+        iconViews.clear();
         int idx = 0;
         for (int p = 0; p < pages; p++) {
             Pager.CellPage page = new Pager.CellPage(this, cols, rows);
@@ -690,6 +819,7 @@ public class MainActivity extends Activity {
                 LinearLayout ic = makeIcon();
                 bind(ic, a, labels);
                 hook(ic, a);
+                iconViews.put(a.key, ic);
                 page.addCell(ic, cell, 1, 1);
             }
             pager.addView(page);
@@ -717,6 +847,7 @@ public class MainActivity extends Activity {
             LinearLayout ic = makeIcon();
             bind(ic, a, false);
             hook(ic, a);
+            iconViews.put(a.key, ic);
             dockRow.addView(ic, new LinearLayout.LayoutParams(0, MATCH, 1f));
         }
         dock.setVisibility(dockRow.getChildCount() == 0 ? View.GONE : View.VISIBLE);
@@ -811,6 +942,11 @@ public class MainActivity extends Activity {
     }
 
     void launch(AppItem a, View v) {
+        if (a.internal != null) {
+            sp.edit().putInt("c_" + a.key, cnt(a) + 1).apply();
+            openInternal(a, v);
+            return;
+        }
         try {
             Rect r = new Rect();
             v.getGlobalVisibleRect(r);
@@ -1050,10 +1186,12 @@ public class MainActivity extends Activity {
             filter();
             toast("Gizlendi · Ayarlar'dan geri alabilirsin");
         });
-        menuItem(col, "Uygulama bilgisi", Color.WHITE, () -> {
-            try { la.startAppDetailsActivity(a.cn, a.user, null, null); } catch (Exception e) { toast("Açılamadı"); }
-        });
-        menuItem(col, "Kaldır", RED, () -> safeStart(new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + a.pkg))));
+        if (a.internal == null) {
+            menuItem(col, "Uygulama bilgisi", Color.WHITE, () -> {
+                try { la.startAppDetailsActivity(a.cn, a.user, null, null); } catch (Exception e) { toast("Açılamadı"); }
+            });
+            menuItem(col, "Kaldır", RED, () -> safeStart(new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + a.pkg))));
+        }
         menu.addView(col, new FrameLayout.LayoutParams(MATCH, WRAP));
 
         int mw = dp(236);
@@ -1325,6 +1463,28 @@ public class MainActivity extends Activity {
             buildHome();
         })));
 
+        // --- simgeler
+        section(c, "SİMGELER");
+        g = group(c);
+        g.addView(row("Simge stili", seg(new String[]{"Orijinal", "iOS", "AIROS"}, iconStyle, k -> {
+            iconStyle = k;
+            sp.edit().putInt("iconStyle", k).apply();
+            loadApps();
+        })));
+        divider(g);
+        g.addView(note("iOS: tüm simgeler aynı yumuşak kare şekilde. AIROS: her uygulama duvar kâğıdının renklerinde cam simge olur."));
+
+        // --- gezinme
+        section(c, "GEZİNME");
+        g = group(c);
+        final int nm = navMode();
+        g.addView(row("Gezinme", seg(new String[]{"3 Tuş", "Hareket"}, nm == 2 ? 1 : 0, this::openNavSettings)));
+        divider(g);
+        String now = nm == 2 ? "Şu an: iPhone gibi hareketle gezinme açık."
+                : nm == 1 ? "Şu an: 2 tuşlu gezinme açık."
+                : nm == 0 ? "Şu an: 3 tuşlu gezinme açık." : "Şu anki mod okunamadı.";
+        g.addView(note(now + " Android bunu sadece kendi ayarlarından değiştirmeye izin veriyor; seçince doğru sayfa açılır."));
+
         // --- cam
         section(c, "LIQUID GLASS");
         g = group(c);
@@ -1351,7 +1511,7 @@ public class MainActivity extends Activity {
         divider(g);
         g.addView(linkRow("Android ayarları", "", () -> safeStart(new Intent(Settings.ACTION_SETTINGS))));
 
-        TextView foot = text("AIROS 2.0 · Straypex", 13, false);
+        TextView foot = text("AIROS 2.1 · Straypex", 13, false);
         foot.setTextColor(0x66FFFFFF);
         foot.setGravity(Gravity.CENTER);
         foot.setPadding(0, dp(26), 0, 0);
@@ -1425,6 +1585,7 @@ public class MainActivity extends Activity {
                     wall = val;
                     sp.edit().putInt("wall", val).apply();
                     loadWallpaper();
+                    if (iconStyle == Icons.AIROS) loadApps();
                 }
                 markTiles(tiles, vals, val);
                 refreshLockPreview();
@@ -1548,6 +1709,7 @@ public class MainActivity extends Activity {
         t.setLetterSpacing(0.04f);
         t.setPadding(dp(16), dp(26), 0, dp(8));
         c.addView(t);
+        sectionViews.put(s, t);
     }
 
     LinearLayout group(LinearLayout c) {
@@ -1664,6 +1826,567 @@ public class MainActivity extends Activity {
         return col;
     }
 
+    // ================================================================== gezinme (3 tuş / hareket)
+
+    TextView note(String s) {
+        TextView t = text(s, 13, false);
+        t.setTextColor(0x99FFFFFF);
+        t.setPadding(dp(16), dp(10), dp(16), dp(12));
+        return t;
+    }
+
+    int navMode() {
+        try {
+            return Settings.Secure.getInt(getContentResolver(), "navigation_mode");
+        } catch (Exception e) {
+            return -1;
+        }
+    }
+
+    void openNavSettings(int want) {
+        navPending = true;
+        String best = null;
+        int bestScore = 0;
+        try {
+            PackageInfo pi = getPackageManager().getPackageInfo("com.android.settings", PackageManager.GET_ACTIVITIES);
+            if (pi.activities != null) {
+                for (ActivityInfo ai : pi.activities) {
+                    if (!ai.exported) continue;
+                    String n = ai.name.toLowerCase(Locale.ROOT);
+                    int sc = 0;
+                    if (n.contains("systemnavigation")) sc = 5;
+                    else if (n.contains("navigation") && n.contains("gesture")) sc = 4;
+                    else if (n.contains("navigationbar") || n.contains("navbar")) sc = 3;
+                    else if (n.contains("navigation")) sc = 2;
+                    if (sc > bestScore) {
+                        bestScore = sc;
+                        best = ai.name;
+                    }
+                }
+            }
+        } catch (Exception ignored) { }
+        String hint = want == 1 ? "Listeden \"Hareketle gezinme\"yi seç" : "Listeden \"3 düğmeli gezinme\"yi seç";
+        if (best != null) {
+            try {
+                Intent i = new Intent();
+                i.setClassName("com.android.settings", best);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+                toast(hint);
+                return;
+            } catch (Exception ignored) { }
+        }
+        safeStart(new Intent(Settings.ACTION_SETTINGS));
+        toast("Sistem → Hareketler → Sistem gezinmesi: " + hint);
+    }
+
+    // ================================================================== AIROS'un kendi uygulamaları
+
+    void openInternal(AppItem a, View from) {
+        if ("settings".equals(a.internal)) {
+            openSettings();
+            return;
+        }
+        if (appOpen != null || root.getWidth() == 0) return;
+        RectF r = null;
+        if (from != null && from.isAttachedToWindow()) {
+            View iv = from instanceof LinearLayout && ((LinearLayout) from).getChildCount() > 0 ? ((LinearLayout) from).getChildAt(0) : from;
+            int[] al = new int[2], rl = new int[2];
+            iv.getLocationInWindow(al);
+            root.getLocationInWindow(rl);
+            float x = al[0] - rl[0], y = al[1] - rl[1];
+            r = new RectF(x, y, x + iv.getWidth() * iv.getScaleX(), y + iv.getHeight() * iv.getScaleY());
+        }
+        if (sProg > 0f) {
+            if (anim != null) anim.cancel();
+            setSearch(0f);
+            endSearchLayers();
+            resetSearch();
+            from = null;
+        }
+        if (menuOpen) dismissMenuNow();
+        hideKb();
+        appOpen = a.internal;
+        appFrom = from;
+        appRect = r;
+        appLayer.removeAllViews();
+        appPanel = new Glass.Panel(this, dp(40));
+        appPanel.rim = false;
+        View content;
+        if ("notes".equals(a.internal)) {
+            appPanel.dark = 0xE00B0E18;
+            content = buildNotes();
+        } else {
+            appPanel.dark = 0xFA000000;
+            content = buildCalc();
+        }
+        appPanel.addView(content, new FrameLayout.LayoutParams(MATCH, MATCH));
+        appLayer.addView(appPanel, new FrameLayout.LayoutParams(MATCH, MATCH));
+        appLayer.setVisibility(View.VISIBLE);
+        animateApp(true, null);
+    }
+
+    void closeInternal() {
+        if (appOpen == null) return;
+        appOpen = null;
+        hideKb();
+        final View from = appFrom;
+        animateApp(false, () -> {
+            appLayer.removeAllViews();
+            appLayer.setVisibility(View.GONE);
+            appPanel = null;
+            notesBox = null;
+            if (from != null) from.setAlpha(1f);
+            homeLayer.setScaleX(1f);
+            homeLayer.setScaleY(1f);
+            homeLayer.setAlpha(1f);
+            invalidateGlass();
+        });
+    }
+
+    void animateApp(final boolean open, final Runnable end) {
+        final Glass.Panel pnl = appPanel;
+        if (pnl == null) return;
+        final int w = root.getWidth(), h = root.getHeight();
+        final RectF r = appRect;
+        final View content = pnl.getChildAt(0);
+        final View from = appFrom;
+        pnl.setPivotX(0f);
+        pnl.setPivotY(0f);
+        final float sx0 = r != null ? r.width() / w : 0.86f;
+        final float sy0 = r != null ? r.height() / h : 0.86f;
+        final float tx0 = r != null ? r.left : w * 0.07f;
+        final float ty0 = r != null ? r.top : h * 0.07f;
+        final float rad0 = r != null ? (r.width() * 0.24f) / sx0 : dp(40);
+        final float rad1 = dp(34);
+        ValueAnimator va = ValueAnimator.ofFloat(open ? 0f : 1f, open ? 1f : 0f);
+        va.setDuration(open ? 460 : 380);
+        va.setInterpolator(open ? new PathInterpolator(0.2f, 0.9f, 0.2f, 1f) : new PathInterpolator(0.3f, 0f, 0.15f, 1f));
+        va.addUpdateListener(x -> {
+            float f = (float) x.getAnimatedValue();
+            pnl.setScaleX(sx0 + (1f - sx0) * f);
+            pnl.setScaleY(sy0 + (1f - sy0) * f);
+            pnl.setTranslationX(tx0 * (1f - f));
+            pnl.setTranslationY(ty0 * (1f - f));
+            pnl.radius = rad0 + (rad1 - rad0) * f;
+            if (content != null) content.setAlpha(Math.max(0f, Math.min(1f, (f - 0.3f) / 0.5f)));
+            if (r == null) pnl.setAlpha(Math.min(1f, f * 2f));
+            pnl.invalidate();
+            float hs = 1f - 0.06f * f;
+            homeLayer.setScaleX(hs);
+            homeLayer.setScaleY(hs);
+            homeLayer.setAlpha(1f - 0.35f * f);
+            if (from != null) from.setAlpha(f > 0.03f ? 0f : 1f);
+        });
+        va.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator a) {
+                if (end != null) end.run();
+            }
+        });
+        va.start();
+    }
+
+    TextView pill(String s, int bg, int fg) {
+        TextView t = text(s, 15, true);
+        t.setTextColor(fg);
+        t.setGravity(Gravity.CENTER);
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(bg);
+        d.setCornerRadius(dp(18));
+        t.setBackground(d);
+        t.setPadding(dp(14), dp(8), dp(14), dp(8));
+        t.setStateListAnimator(pressAnim(0.92f));
+        return t;
+    }
+
+    // ---- Notlar
+
+    static final int NOTE_Y = 0xFFFFD60A;
+
+    JSONArray notes() {
+        try {
+            return new JSONArray(sp.getString("notes", ""));
+        } catch (Exception e) {
+            JSONArray j = new JSONArray();
+            try {
+                JSONObject o = new JSONObject();
+                o.put("t", "AIROS'a hoş geldin\nBu not AIROS'un kendi Notlar uygulamasında. + ile yeni not ekle, nota dokunup düzenle.");
+                o.put("d", System.currentTimeMillis());
+                j.put(o);
+            } catch (Exception ignored) { }
+            return j;
+        }
+    }
+
+    void saveNotes(JSONArray j) {
+        sp.edit().putString("notes", j.toString()).apply();
+    }
+
+    View buildNotes() {
+        notesBox = new FrameLayout(this);
+        showNotesList();
+        return notesBox;
+    }
+
+    void showNotesList() {
+        final FrameLayout box = notesBox;
+        if (box == null) return;
+        hideKb();
+        boolean back = box.getTag() != null;
+        box.setTag(null);
+        box.removeAllViews();
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(20), insT + dp(12), dp(20), 0);
+
+        LinearLayout top = hrow();
+        TextView close = text("‹ Kapat", 17, false);
+        close.setTextColor(NOTE_Y);
+        close.setPadding(0, dp(8), dp(12), dp(8));
+        close.setOnClickListener(x -> closeInternal());
+        top.addView(close, new LinearLayout.LayoutParams(0, WRAP, 1f));
+        TextView add = pill("+ Yeni", NOTE_Y, Color.BLACK);
+        add.setOnClickListener(x -> editNote(-1));
+        top.addView(add);
+        col.addView(top);
+
+        TextView title = text("Notlar", 34, true);
+        title.setPadding(0, dp(10), 0, 0);
+        col.addView(title);
+        final JSONArray j = notes();
+        TextView cnt = text(j.length() + " not", 14, false);
+        cnt.setTextColor(0x8CFFFFFF);
+        cnt.setPadding(0, dp(2), 0, dp(8));
+        col.addView(cnt);
+
+        ScrollView sv = new ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
+        sv.setClipToPadding(false);
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(0, 0, 0, insB + dp(30));
+        SimpleDateFormat df = new SimpleDateFormat("d MMM HH:mm", TR);
+        for (int k = 0; k < j.length(); k++) {
+            JSONObject o = j.optJSONObject(k);
+            if (o == null) continue;
+            final int idx = k;
+            String t = o.optString("t");
+            String[] parts = t.split("\n", 2);
+            String head = parts[0].trim().isEmpty() ? "Yeni not" : parts[0].trim();
+            String rest = parts.length > 1 ? parts[1].replace('\n', ' ').trim() : "Ek metin yok";
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            GradientDrawable cd = new GradientDrawable();
+            cd.setColor(0x1FFFFFFF);
+            cd.setCornerRadius(dp(18));
+            cd.setStroke(1, 0x14FFFFFF);
+            card.setBackground(cd);
+            card.setPadding(dp(16), dp(14), dp(16), dp(14));
+            TextView h = text(head, 17, true);
+            h.setSingleLine(true);
+            h.setEllipsize(TextUtils.TruncateAt.END);
+            TextView sub = text(df.format(new Date(o.optLong("d"))) + "   " + rest, 14, false);
+            sub.setTextColor(0x99FFFFFF);
+            sub.setSingleLine(true);
+            sub.setEllipsize(TextUtils.TruncateAt.END);
+            sub.setPadding(0, dp(4), 0, 0);
+            card.addView(h);
+            card.addView(sub);
+            card.setStateListAnimator(pressAnim(0.97f));
+            card.setOnClickListener(x -> editNote(idx));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH, WRAP);
+            lp.topMargin = dp(10);
+            list.addView(card, lp);
+        }
+        if (j.length() == 0) {
+            TextView e = text("Henüz not yok. + Yeni ile başla.", 15, false);
+            e.setTextColor(0x8CFFFFFF);
+            e.setPadding(0, dp(30), 0, 0);
+            e.setGravity(Gravity.CENTER);
+            list.addView(e, new LinearLayout.LayoutParams(MATCH, WRAP));
+        }
+        sv.addView(list);
+        col.addView(sv, new LinearLayout.LayoutParams(MATCH, 0, 1f));
+        box.addView(col, new FrameLayout.LayoutParams(MATCH, MATCH));
+        if (back) slideIn(col, -1);
+    }
+
+    void slideIn(View v, int dir) {
+        v.setTranslationX(dir * dp(60));
+        v.setAlpha(0f);
+        v.animate().translationX(0f).alpha(1f).setDuration(300)
+                .setInterpolator(new PathInterpolator(0.2f, 0.9f, 0.2f, 1f)).start();
+    }
+
+    void editNote(int idx0) {
+        final FrameLayout box = notesBox;
+        if (box == null) return;
+        JSONArray arr = notes();
+        if (idx0 < 0) {
+            JSONArray n = new JSONArray();
+            JSONObject o = new JSONObject();
+            try {
+                o.put("t", "");
+                o.put("d", System.currentTimeMillis());
+            } catch (Exception ignored) { }
+            n.put(o);
+            for (int k = 0; k < arr.length(); k++) n.put(arr.opt(k));
+            arr = n;
+            saveNotes(arr);
+        }
+        final JSONArray ja = arr;
+        final int idx = idx0 < 0 ? 0 : idx0;
+        final JSONObject obj = ja.optJSONObject(idx);
+        if (obj == null) return;
+        box.setTag("edit");
+        box.removeAllViews();
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(20), insT + dp(12), dp(20), insB + dp(10));
+
+        final EditText ed = new EditText(this);
+        LinearLayout top = hrow();
+        TextView back = text("‹ Notlar", 17, false);
+        back.setTextColor(NOTE_Y);
+        back.setPadding(0, dp(8), dp(12), dp(8));
+        back.setOnClickListener(x -> {
+            if (ed.getText().toString().trim().isEmpty()) {
+                ja.remove(idx);
+                saveNotes(ja);
+            }
+            showNotesList();
+        });
+        top.addView(back, new LinearLayout.LayoutParams(0, WRAP, 1f));
+        TextView del = pill("Sil", 0x33FF453A, RED);
+        del.setOnClickListener(x -> {
+            ja.remove(idx);
+            saveNotes(ja);
+            showNotesList();
+        });
+        top.addView(del);
+        col.addView(top);
+
+        ed.setBackground(null);
+        ed.setTextColor(Color.WHITE);
+        ed.setHintTextColor(0x66FFFFFF);
+        ed.setHint("İlk satır başlık olur…");
+        ed.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        ed.setGravity(Gravity.TOP);
+        ed.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        ed.setPadding(0, dp(14), 0, dp(14));
+        ed.setText(obj.optString("t"));
+        ed.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void afterTextChanged(Editable e) {
+                try {
+                    obj.put("t", e.toString());
+                    obj.put("d", System.currentTimeMillis());
+                } catch (Exception ignored) { }
+                saveNotes(ja);
+            }
+        });
+        col.addView(ed, new LinearLayout.LayoutParams(MATCH, 0, 1f));
+        box.addView(col, new FrameLayout.LayoutParams(MATCH, MATCH));
+        slideIn(col, 1);
+        if (idx0 < 0) {
+            ed.post(() -> {
+                ed.requestFocus();
+                InputMethodManager im = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+                if (im != null) im.showSoftInput(ed, InputMethodManager.SHOW_IMPLICIT);
+            });
+        }
+    }
+
+    // ---- Hesap Makinesi
+
+    View buildCalc() {
+        cCur = "0";
+        cAcc = 0;
+        cOp = 0;
+        cFresh = false;
+        cHasAcc = false;
+        cOps.clear();
+        int w = root.getWidth(), h = root.getHeight();
+        int gap = dp(14);
+        int size = (w - dp(20) * 2 - gap * 3) / 4;
+        size = Math.min(size, (h - insT - insB - dp(230) - gap * 4) / 5);
+
+        FrameLayout box = new FrameLayout(this);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        col.setPadding(dp(20), insT + dp(60), dp(20), insB + dp(26));
+
+        cDisp = new TextView(this);
+        cDisp.setTextColor(Color.WHITE);
+        cDisp.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+        cDisp.setGravity(Gravity.END | Gravity.BOTTOM);
+        cDisp.setSingleLine(true);
+        cDisp.setAutoSizeTextTypeUniformWithConfiguration(28, 88, 2, TypedValue.COMPLEX_UNIT_SP);
+        cDisp.setPadding(dp(8), 0, dp(8), dp(6));
+        col.addView(cDisp, new LinearLayout.LayoutParams(MATCH, dp(112)));
+
+        String[][] rowsK = {{"AC", "±", "%", "÷"}, {"7", "8", "9", "×"}, {"4", "5", "6", "−"}, {"1", "2", "3", "+"}, {"0", ",", "="}};
+        for (String[] rk : rowsK) {
+            LinearLayout row = hrow();
+            for (int k = 0; k < rk.length; k++) {
+                String key = rk[k];
+                boolean wide = key.equals("0");
+                boolean fn = key.equals("AC") || key.equals("±") || key.equals("%");
+                boolean op = "÷×−+=".contains(key);
+                int bg = fn ? 0xFFA5A5A5 : op ? 0xFFFF9F0A : 0xFF333333;
+                int fg = fn ? Color.BLACK : Color.WHITE;
+                TextView t = text(key, fn ? 28 : 36, false);
+                t.setTextColor(fg);
+                t.setGravity(wide ? (Gravity.CENTER_VERTICAL | Gravity.START) : Gravity.CENTER);
+                if (wide) t.setPadding(size * 2 / 5, 0, 0, 0);
+                GradientDrawable d = new GradientDrawable();
+                d.setColor(bg);
+                d.setCornerRadius(size / 2f);
+                t.setBackground(d);
+                t.setStateListAnimator(pressAnim(0.9f));
+                t.setOnClickListener(x -> {
+                    x.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                    cPress(key);
+                });
+                if (key.equals("AC")) cAc = t;
+                if (op && !key.equals("=")) cOps.put(key.charAt(0), t);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(wide ? size * 2 + gap : size, size);
+                if (k < rk.length - 1) lp.rightMargin = gap;
+                row.addView(t, lp);
+            }
+            LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(WRAP, WRAP);
+            rl.topMargin = gap;
+            col.addView(row, rl);
+        }
+        box.addView(col, new FrameLayout.LayoutParams(MATCH, MATCH));
+
+        TextView close = text("‹ Kapat", 17, false);
+        close.setTextColor(0xFFFF9F0A);
+        close.setPadding(dp(20), insT + dp(14), dp(20), dp(10));
+        close.setOnClickListener(x -> closeInternal());
+        box.addView(close, new FrameLayout.LayoutParams(WRAP, WRAP));
+        cUpdate();
+        return box;
+    }
+
+    double cParse(String s) {
+        try {
+            return Double.parseDouble(s);
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    String cFmt(double v) {
+        if (Double.isNaN(v) || Double.isInfinite(v)) return "Hata";
+        String s = new BigDecimal(v).round(new MathContext(10)).stripTrailingZeros().toPlainString();
+        if (s.replace("-", "").replace(".", "").length() > 12) s = String.format(Locale.US, "%.5e", v);
+        return s;
+    }
+
+    double cApply(double a, double b, char op) {
+        switch (op) {
+            case '+': return a + b;
+            case '−': return a - b;
+            case '×': return a * b;
+            case '÷': return b == 0 ? Double.NaN : a / b;
+        }
+        return b;
+    }
+
+    void cPress(String k) {
+        if (cDisp == null) return;
+        if (cCur.equals("Hata") && !k.equals("AC")) {
+            cCur = "0";
+            cHasAcc = false;
+            cOp = 0;
+        }
+        switch (k) {
+            case "AC":
+                if (!cCur.equals("0") && !cFresh) cCur = "0";
+                else {
+                    cCur = "0";
+                    cHasAcc = false;
+                    cOp = 0;
+                }
+                cFresh = false;
+                break;
+            case "±":
+                if (!cCur.equals("0")) cCur = cCur.startsWith("-") ? cCur.substring(1) : "-" + cCur;
+                break;
+            case "%":
+                cCur = cFmt(cParse(cCur) / 100);
+                break;
+            case "÷": case "×": case "−": case "+": {
+                char o = k.charAt(0);
+                if (cHasAcc && cOp != 0 && !cFresh) {
+                    cAcc = cApply(cAcc, cParse(cCur), cOp);
+                    cCur = cFmt(cAcc);
+                } else {
+                    cAcc = cParse(cCur);
+                }
+                cHasAcc = true;
+                cOp = o;
+                cFresh = true;
+                break;
+            }
+            case "=":
+                if (cHasAcc && cOp != 0) {
+                    cCur = cFmt(cApply(cAcc, cParse(cCur), cOp));
+                    cHasAcc = false;
+                    cOp = 0;
+                    cFresh = true;
+                }
+                break;
+            case ",":
+                if (cFresh) {
+                    cCur = "0.";
+                    cFresh = false;
+                } else if (!cCur.contains(".")) cCur += ".";
+                break;
+            default:
+                if (cFresh || cCur.equals("0")) {
+                    cCur = k;
+                    cFresh = false;
+                } else if (cCur.equals("-0")) {
+                    cCur = "-" + k;
+                } else if (cCur.replace("-", "").replace(".", "").length() < 9) {
+                    cCur += k;
+                }
+        }
+        cUpdate();
+    }
+
+    void cUpdate() {
+        if (cDisp == null) return;
+        String s = cCur;
+        if (!s.equals("Hata") && !s.contains("e")) {
+            boolean neg = s.startsWith("-");
+            if (neg) s = s.substring(1);
+            int dot = s.indexOf('.');
+            String ip = dot >= 0 ? s.substring(0, dot) : s;
+            String fp = dot >= 0 ? s.substring(dot + 1) : null;
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < ip.length(); i++) {
+                if (i > 0 && (ip.length() - i) % 3 == 0) sb.append('.');
+                sb.append(ip.charAt(i));
+            }
+            s = (neg ? "-" : "") + sb + (fp != null ? "," + fp : "");
+        } else {
+            s = s.replace('.', ',');
+        }
+        cDisp.setText(s);
+        if (cAc != null) cAc.setText(!cCur.equals("0") && !cFresh ? "C" : "AC");
+        for (java.util.Map.Entry<Character, TextView> en : cOps.entrySet()) {
+            boolean on = en.getKey() == cOp && cFresh;
+            TextView t = en.getValue();
+            ((GradientDrawable) t.getBackground()).setColor(on ? Color.WHITE : 0xFFFF9F0A);
+            t.setTextColor(on ? 0xFFFF9F0A : Color.WHITE);
+        }
+    }
+
     // ================================================================== sistem
 
     void maybeAskDefault() {
@@ -1705,8 +2428,9 @@ public class MainActivity extends Activity {
 
     void hideKb() {
         InputMethodManager im = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
-        if (im != null && search != null) im.hideSoftInputFromWindow(search.getWindowToken(), 0);
-        if (search != null && search.hasFocus()) root.requestFocus();
+        if (im != null && root != null) im.hideSoftInputFromWindow(root.getWindowToken(), 0);
+        View f = getCurrentFocus();
+        if (f != null && f != root && root != null) root.requestFocus();
     }
 
     void showKb() {
@@ -1779,6 +2503,7 @@ public class MainActivity extends Activity {
             if (w > 0 && h > 0 && (w != ow || h != oh)) {
                 post(() -> {
                     loadWallpaper();
+                    if (iconStyle == Icons.AIROS && wall == -1) loadApps();
                     buildHome();
                 });
             }
@@ -1807,7 +2532,7 @@ public class MainActivity extends Activity {
         }
 
         boolean blocked() {
-            return settingsOpen || menuOpen;
+            return settingsOpen || menuOpen || appOpen != null;
         }
 
         @Override
