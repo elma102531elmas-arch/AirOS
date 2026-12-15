@@ -1,5 +1,7 @@
 name: Ekran Goruntuleri
 on: workflow_dispatch
+permissions:
+  contents: write
 jobs:
   shots:
     runs-on: ubuntu-latest
@@ -33,3 +35,12 @@ jobs:
         with:
           name: AIROS-Ekran
           path: shots/
+      - name: Goruntuleri shots dalina kaydet
+        if: always()
+        run: |
+          mkdir -p /tmp/out && cp shots/*.png /tmp/out/ || true
+          git config user.name "AIROS Bot"; git config user.email "bot@users.noreply.github.com"
+          git checkout --orphan shots
+          git rm -rfq . || true
+          cp /tmp/out/*.png . || true
+          git add *.png && git commit -qm "Ekran goruntuleri" && git push -f origin shots
