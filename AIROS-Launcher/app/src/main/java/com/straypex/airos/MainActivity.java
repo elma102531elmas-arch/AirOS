@@ -121,7 +121,51 @@ public class MainActivity extends Activity {
         Bitmap bmp;
         long installed;
         String internal;
+        int cat = 5;
     }
+
+    static final String[] CATS = {"Oyunlar", "Sosyal", "Medya", "Üretkenlik", "Araçlar", "Diğer"};
+    static final String[] GAME_K = {"game", "roblox", "mojang", "minecraft", "supercell", "pubg", "tencent.ig", "activision",
+            "epicgames", "gameloft", "miniclip", "rockstar", "com.king.", "nintendo", "riotgames", "brawl", "clash",
+            "subway", "kiloo", "garena", "freefire", "mobile.legends", "moonton", "genshin", "hoyoverse", "mihoyo",
+            "zynga", "rovio", "ubisoft", "netmarble", "nexon", "outfit7", "voodoo", "ketchapp", "playrix", "stumble",
+            "kitkagames", "chess", "sudoku", "puzzle", "valorant", "fortnite", "among", "innersloth", "oyun"};
+    static final String[] SOC_K = {"whatsapp", "telegram", "instagram", "discord", "snapchat", "twitter", "facebook",
+            "messenger", "orca", "signal", "messaging", "mms", "dialer", "contacts", "messages", "phone", "telefon",
+            "kişiler", "mesaj", "reddit", "threads", "linkedin", "viber", "wechat", "bip"};
+    static final String[] MED_K = {"youtube", "spotify", "netflix", "music", "müzik", "camera", "kamera", "gallery",
+            "galeri", "photos", "fotoğraf", "video", "tiktok", "musically", "twitch", "disney", "primevideo", "vlc",
+            "mxtech", "soundcloud", "shazam", "capcut", "lightroom", "snapseed", "exoplayer", "blutv", "exxen", "gain"};
+    static final String[] PRO_K = {"docs", "drive", "office", "notion", "mail", "outlook", "calendar", "takvim", "keep",
+            "notes", "notlar", "calc", "hesap", "maps", "harita", "translate", "çeviri", "chrome", "browser", "firefox",
+            "com.opera", "emmx", "airos.web", "classroom", "zoom", "meet", "teams", "slack", "trello", "pdf", "wps",
+            "scanner", "yandex", "duckduckgo"};
+    static final String[] TOOL_K = {"settings", "ayarlar", "clock", "saat", "files", "dosya", "vending", "weather",
+            "hava", "voice", "assistant", "googlequicksearch", "security", "cleaner", "tmoble", "simtoolkit"};
+
+    static boolean hasAny(String k, String[] words) {
+        for (String w : words) if (k.contains(w)) return true;
+        return false;
+    }
+
+    @SuppressWarnings("deprecation")
+    static int categorize(android.content.pm.ApplicationInfo ai, String pkg, String label) {
+        String k = (pkg + " " + label).toLowerCase(Locale.ROOT);
+        int c = ai != null ? ai.category : -1;
+        if (c == android.content.pm.ApplicationInfo.CATEGORY_GAME
+                || (ai != null && (ai.flags & android.content.pm.ApplicationInfo.FLAG_IS_GAME) != 0)
+                || hasAny(k, GAME_K)) return 0;
+        if (c == android.content.pm.ApplicationInfo.CATEGORY_SOCIAL || hasAny(k, SOC_K)) return 1;
+        if (c == android.content.pm.ApplicationInfo.CATEGORY_AUDIO || c == android.content.pm.ApplicationInfo.CATEGORY_VIDEO
+                || c == android.content.pm.ApplicationInfo.CATEGORY_IMAGE || hasAny(k, MED_K)) return 2;
+        if (c == android.content.pm.ApplicationInfo.CATEGORY_PRODUCTIVITY || c == android.content.pm.ApplicationInfo.CATEGORY_NEWS
+                || c == android.content.pm.ApplicationInfo.CATEGORY_MAPS || hasAny(k, PRO_K)) return 3;
+        if ((ai != null && (ai.flags & android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0) || hasAny(k, TOOL_K)) return 4;
+        return 5;
+    }
+
+    int layoutMode;
+    final ArrayList<Glass.Panel> pagePanels = new ArrayList<>();
 
     int iconStyle, theme;
     boolean pendingIncog;
@@ -223,6 +267,12 @@ public class MainActivity extends Activity {
             sp.edit().putInt("iconStyle", iconStyle).apply();
             loadApps();
         }
+        if (it.hasExtra("layout")) {
+            layoutMode = it.getIntExtra("layout", 0);
+            sp.edit().putInt("layout", layoutMode).apply();
+            pager.page = 0;
+            buildHome();
+        }
         if (it.hasExtra("theme")) {
             theme = it.getIntExtra("theme", 0);
             sp.edit().putInt("theme", theme).apply();
@@ -293,6 +343,7 @@ public class MainActivity extends Activity {
         widget = sp.getBoolean("widget", true);
         lockBlur = sp.getBoolean("lockBlur", false);
         iconStyle = sp.getInt("iconStyle", 1);
+        layoutMode = sp.getInt("layout", 0);
         theme = sp.getInt("theme", 0);
         interceptSettings = sp.getBoolean("intSet", true);
         iconPx = dp(iconDp);
@@ -577,6 +628,7 @@ public class MainActivity extends Activity {
     void invalidateGlass() {
         for (Glass.Panel p : glassList) p.invalidate();
         if (widgetPanel != null) widgetPanel.invalidate();
+        for (Glass.Panel pp : pagePanels) pp.invalidate();
         if (menu != null) menu.invalidate();
         if (sheet != null) sheet.invalidate();
     }
@@ -728,6 +780,7 @@ public class MainActivity extends Activity {
                         try { d = info.getBadgedIcon(0); } catch (Exception e) { d = null; }
                         if (d == null) d = pm.getDefaultActivityIcon();
                         a.bmp = Icons.make(d, size, st, ac[0], ac[1]);
+                        a.cat = categorize(info.getApplicationInfo(), a.pkg, a.label);
                         list.add(a);
                     }
                 }
@@ -748,6 +801,7 @@ public class MainActivity extends Activity {
                 a.pkg = "airos." + ow[0];
                 a.user = meUser;
                 a.bmp = Icons.internal(ow[0], size, st, ac[0], ac[1]);
+                a.cat = categorize(null, a.pkg, a.label);
                 list.add(a);
             }
             Collator col = Collator.getInstance(TR);
@@ -873,13 +927,45 @@ public class MainActivity extends Activity {
         layoutHome();
         List<AppItem> list = gridApps();
         int per = cols * rows;
-        int firstCap = widget ? per - cols * 2 : per;
-        int pages = list.size() <= firstCap ? 1 : 1 + (int) Math.ceil((list.size() - firstCap) / (double) per);
+        // sayfa planı: {başlık, uygulamalar}
+        ArrayList<String> titles = new ArrayList<>();
+        ArrayList<List<AppItem>> chunks = new ArrayList<>();
+        boolean first = true;
+        if (layoutMode == 1) {
+            for (int ci = 0; ci < CATS.length; ci++) {
+                ArrayList<AppItem> cl = new ArrayList<>();
+                for (AppItem a : list) if (a.cat == ci) cl.add(a);
+                int i = 0;
+                while (i < cl.size()) {
+                    int cap = first && widget ? per - cols * 2 : per;
+                    int e = Math.min(cl.size(), i + cap);
+                    titles.add(CATS[ci]);
+                    chunks.add(cl.subList(i, e));
+                    i = e;
+                    first = false;
+                }
+            }
+        } else {
+            int i = 0;
+            do {
+                int cap = first && widget ? per - cols * 2 : per;
+                int e = Math.min(list.size(), i + cap);
+                titles.add(null);
+                chunks.add(list.subList(i, e));
+                i = e;
+                first = false;
+            } while (i < list.size());
+        }
+        if (chunks.isEmpty()) {
+            titles.add(null);
+            chunks.add(new ArrayList<>());
+        }
+        int pages = chunks.size();
         int keep = pager.page;
         pager.removeAllViews();
         widgetPanel = null;
+        pagePanels.clear();
         iconViews.clear();
-        int idx = 0;
         for (int p = 0; p < pages; p++) {
             Pager.CellPage page = new Pager.CellPage(this, cols, rows);
             page.setPadding(dp(6), 0, dp(6), 0);
@@ -888,15 +974,35 @@ public class MainActivity extends Activity {
                 page.addCell(makeWidget(), 0, cols, 2);
                 cell = cols * 2;
             }
-            for (; cell < per && idx < list.size(); cell++, idx++) {
-                AppItem a = list.get(idx);
+            for (AppItem a : chunks.get(p)) {
+                if (cell >= per) break;
                 LinearLayout ic = makeIcon();
                 bind(ic, a, labels);
                 hook(ic, a);
                 iconViews.put(a.key, ic);
-                page.addCell(ic, cell, 1, 1);
+                page.addCell(ic, cell++, 1, 1);
             }
-            pager.addView(page);
+            String title = titles.get(p);
+            if (title == null) {
+                pager.addView(page);
+            } else {
+                LinearLayout wrap = new LinearLayout(this);
+                wrap.setOrientation(LinearLayout.VERTICAL);
+                Glass.Panel pill = new Glass.Panel(this, dp(16));
+                pill.dark = light ? 0 : 0x1A000000;
+                TextView tt = text(title, 15, true);
+                tt.setTextColor(light ? 0xFF1C1C1E : Color.WHITE);
+                tt.setGravity(Gravity.CENTER);
+                tt.setPadding(dp(18), 0, dp(18), 0);
+                pill.addView(tt, new FrameLayout.LayoutParams(WRAP, MATCH, Gravity.CENTER));
+                LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(WRAP, dp(32));
+                plp.gravity = Gravity.CENTER_HORIZONTAL;
+                plp.bottomMargin = dp(8);
+                wrap.addView(pill, plp);
+                wrap.addView(page, new LinearLayout.LayoutParams(MATCH, 0, 1f));
+                pagePanels.add(pill);
+                pager.addView(wrap);
+            }
         }
         pager.setPage(Math.min(keep, pages - 1), false);
 
@@ -1568,6 +1674,15 @@ public class MainActivity extends Activity {
             buildHome();
         })));
         divider(g);
+        g.addView(row("Düzen", seg(new String[]{"Tek liste", "Kategoriler"}, layoutMode, k -> {
+            layoutMode = k;
+            sp.edit().putInt("layout", k).apply();
+            pager.page = 0;
+            buildHome();
+            if (k == 1) toast("Uygulamalar kategorilere ayrıldı: Oyunlar, Sosyal, Medya, Üretkenlik, Araçlar");
+        })));
+        g.addView(note("Kategoriler açıkken AIROS uygulamalarına bakar ve her türü ayrı bir sayfaya koyar: oyunlar bir sayfada, sosyal medya başka bir sayfada…"));
+        divider(g);
         g.addView(sliderRow("Simge boyutu", 48, 68, iconDp, null, val -> {
             iconDp = val;
             sp.edit().putInt("icon", val).apply();
@@ -1635,7 +1750,7 @@ public class MainActivity extends Activity {
         divider(g);
         g.addView(linkRow("Android ayarları", "", () -> safeStart(new Intent(Settings.ACTION_SETTINGS))));
 
-        TextView foot = text("AIROS 3.0 · Straypex", 13, false);
+        TextView foot = text("AIROS 3.1 · Straypex", 13, false);
         foot.setTextColor(FG3);
         foot.setGravity(Gravity.CENTER);
         foot.setPadding(0, dp(26), 0, 0);
