@@ -2412,7 +2412,8 @@ public class MainActivity extends Activity {
         title.setTextColor(Color.WHITE);
         title.setShadowLayer(dp(6), 0, dp(1), 0x66000000);
         title.setPadding(0, 0, 0, dp(16));
-        col.addView(title);
+        title.setGravity(Gravity.CENTER);
+        col.addView(title, new LinearLayout.LayoutParams(MATCH, WRAP));
         Glass.Panel p = new Glass.Panel(this, dp(34));
         p.dark = light ? 0 : 0x1A000000;
         p.setClickable(true);
@@ -2450,8 +2451,8 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.CENTER);
         folderLayer.addView(col, lp);
         RectF r = iconRect(from);
-        col.setPivotX(r != null ? r.centerX() - dp(0) : root.getWidth() / 2f);
-        col.setPivotY(r != null ? r.centerY() - (root.getHeight() - dp(420)) / 2f : dp(200));
+        col.setPivotX(root.getWidth() / 2f);
+        col.setPivotY(dp(160));
         col.setScaleX(0.2f);
         col.setScaleY(0.2f);
         col.setAlpha(0f);
