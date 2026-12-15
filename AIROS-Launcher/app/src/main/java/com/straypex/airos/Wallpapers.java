@@ -9,14 +9,16 @@ import android.graphics.Shader;
 /** Dahili, çözünürlükten bağımsız duvar kâğıtları. */
 final class Wallpapers {
 
-    static final String[] NAMES = {"Straypex Blue", "Gün Batımı", "Aurora", "Gece", "Nebula"};
+    static final String[] NAMES = {"Straypex Blue", "Gün Batımı", "Aurora", "Gece", "Nebula", "Bulut", "Şafak"};
 
     static final int[][] C = {
             {0xFF040A22, 0xFF1E5BFF, 0xFF00B8FF, 0xFF5B3CFF},
             {0xFF1A0612, 0xFFFF5E62, 0xFFFF9A56, 0xFFA52A6A},
             {0xFF021312, 0xFF00D9A0, 0xFF0096FF, 0xFF5EE86B},
             {0xFF030407, 0xFF1F2740, 0xFF3A4570, 0xFF151B2E},
-            {0xFF0C041D, 0xFFA24BFF, 0xFFFF4BD8, 0xFF3B5BFF}
+            {0xFF0C041D, 0xFFA24BFF, 0xFFFF4BD8, 0xFF3B5BFF},
+            {0xFFC9D8F2, 0xFF6FA2FF, 0xFFF59BC6, 0xFF9C8CFF},
+            {0xFFF2D9C9, 0xFFFF9E6E, 0xFFFF7FA8, 0xFF8FB0FF}
     };
 
     private Wallpapers() { }

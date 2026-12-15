@@ -123,8 +123,16 @@ public class MainActivity extends Activity {
         String internal;
     }
 
-    int iconStyle;
-    boolean navPending;
+    int iconStyle, theme;
+    boolean pendingIncog;
+    String pendingUrl;
+    boolean navPending, light = true, interceptSettings;
+    int FG = 0xFF000000, FG2 = 0x8C000000, FG3 = 0x4D000000, CARD = 0xFFFFFFFF, LINE = 0x1F000000;
+    Glass.Panel searchField;
+    ImageView searchIcon;
+    Browser browser;
+    View imeView;
+    int imeExtra;
     String appOpen;
     FrameLayout appLayer, notesBox;
     Glass.Panel appPanel;
@@ -215,6 +223,12 @@ public class MainActivity extends Activity {
             sp.edit().putInt("iconStyle", iconStyle).apply();
             loadApps();
         }
+        if (it.hasExtra("theme")) {
+            theme = it.getIntExtra("theme", 0);
+            sp.edit().putInt("theme", theme).apply();
+            applyTheme();
+            buildHome();
+        }
         if (it.getBooleanExtra("seedNotes", false)) {
             try {
                 JSONArray j = notes();
@@ -243,6 +257,12 @@ public class MainActivity extends Activity {
                 }, 800);
             } else if (o.equals("nav")) {
                 openNavSettings(1);
+            } else if (o.equals("syssettings")) {
+                AppItem ss = null;
+                for (AppItem x : apps) if ("com.android.settings".equals(x.pkg)) ss = x;
+                if (ss != null) launch(ss, iconViews.get(ss.key));
+            } else if (o.equals("web")) {
+                openWeb(it.getStringExtra("url"), it.getBooleanExtra("incog", false));
             } else {
                 AppItem a = byKey.get("airos:" + o);
                 if (a != null) openInternal(a, iconViews.get(a.key));
@@ -266,19 +286,61 @@ public class MainActivity extends Activity {
         sortMode = sp.getInt("sort", 0);
         blurLvl = sp.getInt("blur", 10);
         glassLvl = sp.getInt("glass", 40);
-        wall = sp.getInt("wall", 0);
+        wall = sp.getInt("wall", 5);
         lockWall = sp.getInt("lockWall", -2);
         lockDim = sp.getInt("lockDim", 15);
         labels = sp.getBoolean("labels", true);
         widget = sp.getBoolean("widget", true);
         lockBlur = sp.getBoolean("lockBlur", false);
         iconStyle = sp.getInt("iconStyle", 1);
+        theme = sp.getInt("theme", 0);
+        interceptSettings = sp.getBoolean("intSet", true);
         iconPx = dp(iconDp);
-        Glass.tintAlpha = glassTint();
+        applyTheme();
     }
 
     int glassTint() {
-        return 8 + glassLvl * 6 / 10;
+        return light ? 60 + glassLvl * 12 / 10 : 8 + glassLvl * 6 / 10;
+    }
+
+    /** Açık (beyaz, iOS gibi) ya da koyu tema renklerini uygular. */
+    void applyTheme() {
+        light = theme == 0;
+        FG = light ? 0xFF000000 : Color.WHITE;
+        FG2 = light ? 0x8C000000 : 0x8CFFFFFF;
+        FG3 = light ? 0x4D000000 : 0x66FFFFFF;
+        CARD = light ? 0xFFFFFFFF : 0x1FFFFFFF;
+        LINE = light ? 0x1F000000 : 0x1AFFFFFF;
+        Glass.tintAlpha = glassTint();
+        if (dock != null) {
+            int d = light ? 0 : 0x1A000000;
+            dock.dark = d;
+            dots.dark = d;
+            searchField.dark = light ? 0x0D000000 : d;
+            searchBg.dark = light ? 0x14FFFFFF : 0x66000000;
+            search.setTextColor(FG);
+            search.setHintTextColor(FG2);
+            searchTitle.setTextColor(FG);
+            if (searchIcon.getDrawable() != null) searchIcon.getDrawable().setTint(FG2);
+            adapter.notifyDataSetChanged();
+            invalidateGlass();
+        }
+    }
+
+    void setLightBars(boolean on) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            android.view.WindowInsetsController c = getWindow().getInsetsController();
+            if (c != null) {
+                int mask = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                        | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                c.setSystemBarsAppearance(on ? mask : 0, mask);
+            }
+        } else {
+            View d = getWindow().getDecorView();
+            int f = d.getSystemUiVisibility();
+            int mask = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            d.setSystemUiVisibility(on ? (f | mask) : (f & ~mask));
+        }
     }
 
     @Override
@@ -327,6 +389,7 @@ public class MainActivity extends Activity {
         if (menuOpen) dismissMenu();
         else if (appOpen != null) {
             if ("notes".equals(appOpen) && notesBox != null && notesBox.getTag() != null) showNotesList();
+            else if ("web".equals(appOpen) && browser != null && browser.back()) { }
             else closeInternal();
         }
         else if (settingsOpen) closeSettings();
@@ -460,6 +523,10 @@ public class MainActivity extends Activity {
 
     void applyInsets() {
         layoutHome();
+        if (browser != null && browser.col != null)
+            browser.col.setPadding(0, insT, 0, Math.max(insB, insIme));
+        if (imeView != null)
+            imeView.setPadding(imeView.getPaddingLeft(), imeView.getPaddingTop(), imeView.getPaddingRight(), Math.max(insB, insIme) + imeExtra);
         searchCol.setPadding(0, insT + dp(14), 0, 0);
         grid.setPadding(dp(8), dp(4), dp(8), Math.max(insB, insIme) + dp(16));
     }
@@ -640,6 +707,7 @@ public class MainActivity extends Activity {
         final int st = iconStyle;
         final int[] ac = accentPair();
         final UserHandle meUser = android.os.Process.myUserHandle();
+        final boolean intercept = interceptSettings;
         bg.execute(() -> {
             ArrayList<AppItem> list = new ArrayList<>();
             try {
@@ -664,7 +732,13 @@ public class MainActivity extends Activity {
                     }
                 }
             } catch (Exception ignored) { }
-            String[][] own = {{"settings", "AIROS"}, {"notes", "Notlar"}, {"calc", "Hesap Makinesi"}};
+            boolean hasSys = false;
+            for (AppItem x : list) if ("com.android.settings".equals(x.pkg)) hasSys = true;
+            ArrayList<String[]> own = new ArrayList<>();
+            if (!hasSys || !intercept) own.add(new String[]{"settings", "AIROS"});
+            own.add(new String[]{"web", "AIROS Web"});
+            own.add(new String[]{"notes", "Notlar"});
+            own.add(new String[]{"calc", "Hesap Makinesi"});
             for (String[] ow : own) {
                 AppItem a = new AppItem();
                 a.internal = ow[0];
@@ -831,7 +905,7 @@ public class MainActivity extends Activity {
             View d = new View(this);
             GradientDrawable g = new GradientDrawable();
             g.setShape(GradientDrawable.OVAL);
-            g.setColor(Color.WHITE);
+            g.setColor(light ? 0xFF3A3A3C : Color.WHITE);
             d.setBackground(g);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(7), dp(7));
             lp.leftMargin = lp.rightMargin = dp(4);
@@ -867,14 +941,14 @@ public class MainActivity extends Activity {
         tc.setFormat12Hour("h:mm");
         tc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 54);
         tc.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
-        tc.setTextColor(Color.WHITE);
+        tc.setTextColor(light ? 0xFF1C1C1E : Color.WHITE);
         tc.setIncludeFontPadding(false);
         TextClock dc = new TextClock(this);
         dc.setFormat24Hour("EEEE, d MMMM");
         dc.setFormat12Hour("EEEE, d MMMM");
         dc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         dc.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        dc.setTextColor(0xD9FFFFFF);
+        dc.setTextColor(light ? 0x99000000 : 0xD9FFFFFF);
         dc.setPadding(dp(3), dp(4), 0, 0);
         col.addView(tc);
         col.addView(dc);
@@ -942,6 +1016,11 @@ public class MainActivity extends Activity {
     }
 
     void launch(AppItem a, View v) {
+        if (a.internal == null && interceptSettings && "com.android.settings".equals(a.pkg)) {
+            sp.edit().putInt("c_" + a.key, cnt(a) + 1).apply();
+            openSettingsFrom(v);
+            return;
+        }
         if (a.internal != null) {
             sp.edit().putInt("c_" + a.key, cnt(a) + 1).apply();
             openInternal(a, v);
@@ -986,11 +1065,13 @@ public class MainActivity extends Activity {
         searchCol.setOrientation(LinearLayout.VERTICAL);
 
         Glass.Panel field = new Glass.Panel(this, dp(24));
+        searchField = field;
         glassList.add(field);
         LinearLayout fr = new LinearLayout(this);
         fr.setGravity(Gravity.CENTER_VERTICAL);
         fr.setPadding(dp(16), 0, dp(14), 0);
         ImageView si = new ImageView(this);
+        searchIcon = si;
         Drawable sd = getDrawable(android.R.drawable.ic_menu_search);
         if (sd != null) {
             sd = sd.mutate();
@@ -1062,6 +1143,7 @@ public class MainActivity extends Activity {
 
         searchLayer.addView(searchCol, new FrameLayout.LayoutParams(MATCH, MATCH));
         root.addView(searchLayer, new FrameLayout.LayoutParams(MATCH, MATCH));
+        applyTheme();
     }
 
     void filter() {
@@ -1151,9 +1233,7 @@ public class MainActivity extends Activity {
             View v = grid.getChildAt(0);
             launch(adapter.data.get(0), v != null ? v : search);
         } else if (!query.trim().isEmpty()) {
-            Intent i = new Intent(Intent.ACTION_WEB_SEARCH);
-            i.putExtra(SearchManager.QUERY, query.trim());
-            safeStart(i);
+            openWeb(query.trim(), false);
         }
     }
 
@@ -1166,18 +1246,18 @@ public class MainActivity extends Activity {
         menuOpen = true;
         menuAnchor = anchor;
         menu = new Glass.Panel(this, dp(20));
-        menu.dark = 0x47000000;
+        menu.dark = light ? 0 : 0x47000000;
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         final boolean docked = dockL.contains(a.key);
-        menuItem(col, docked ? "Dock'tan kaldır" : "Dock'a ekle", Color.WHITE, () -> {
+        menuItem(col, docked ? "Dock'tan kaldır" : "Dock'a ekle", FG, () -> {
             if (docked) dockL.remove(a.key);
             else if (dockL.size() >= MAX_DOCK) { toast("Dock dolu (en fazla " + MAX_DOCK + ")"); return; }
             else dockL.add(a.key);
             putList("dock", dockL);
             buildHome();
         });
-        menuItem(col, "Gizle", Color.WHITE, () -> {
+        menuItem(col, "Gizle", FG, () -> {
             if (!hidden.contains(a.key)) hidden.add(a.key);
             dockL.remove(a.key);
             putList("hidden", hidden);
@@ -1187,7 +1267,7 @@ public class MainActivity extends Activity {
             toast("Gizlendi · Ayarlar'dan geri alabilirsin");
         });
         if (a.internal == null) {
-            menuItem(col, "Uygulama bilgisi", Color.WHITE, () -> {
+            menuItem(col, "Uygulama bilgisi", FG, () -> {
                 try { la.startAppDetailsActivity(a.cn, a.user, null, null); } catch (Exception e) { toast("Açılamadı"); }
             });
             menuItem(col, "Kaldır", RED, () -> safeStart(new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + a.pkg))));
@@ -1229,7 +1309,7 @@ public class MainActivity extends Activity {
     void menuItem(LinearLayout col, String text, int color, Runnable act) {
         if (col.getChildCount() > 0) {
             View d = new View(this);
-            d.setBackgroundColor(0x26FFFFFF);
+            d.setBackgroundColor(LINE);
             col.addView(d, new LinearLayout.LayoutParams(MATCH, Math.max(1, dp(0.6f))));
         }
         TextView t = new TextView(this);
@@ -1286,81 +1366,38 @@ public class MainActivity extends Activity {
     // ================================================================== ayarlar
 
     void openSettings() {
-        if (settingsOpen || root.getHeight() == 0) return;
-        if (sProg > 0f) animateSearch(0f, 0f);
-        if (menuOpen) dismissMenuNow();
-        settingsOpen = true;
-        settingsLayer.removeAllViews();
-        sheet = new Glass.Panel(this, dp(30));
-        sheet.dark = 0xA60B0F1C;
+        openSettingsFrom(null);
+    }
+
+    void openSettingsFrom(View from) {
+        if (settingsOpen || appOpen != null || root.getWidth() == 0) return;
+        AppItem a = new AppItem();
+        a.internal = "settings";
+        openInternal(a, from);
+    }
+
+    void closeSettings() {
+        if (settingsOpen) closeInternal();
+    }
+
+    View buildSettingsContent() {
         settingsScroll = new ScrollView(this);
         settingsScroll.setVerticalScrollBarEnabled(false);
         settingsCol = new LinearLayout(this);
         settingsCol.setOrientation(LinearLayout.VERTICAL);
-        settingsCol.setPadding(dp(16), dp(16), dp(16), insB + dp(60));
+        settingsCol.setPadding(dp(16), insT + dp(10), dp(16), insB + dp(60));
         fillSettings(settingsCol);
         settingsScroll.addView(settingsCol, new FrameLayout.LayoutParams(MATCH, WRAP));
-        sheet.addView(settingsScroll, new FrameLayout.LayoutParams(MATCH, MATCH));
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(MATCH, MATCH);
-        lp.topMargin = insT + dp(14);
-        lp.bottomMargin = -dp(40);
-        settingsLayer.addView(sheet, lp);
-        settingsLayer.setVisibility(View.VISIBLE);
-        final int h = root.getHeight();
-        sheet.setTranslationY(h);
-        ValueAnimator va = ValueAnimator.ofFloat(0f, 1f);
-        va.setDuration(520);
-        va.setInterpolator(new PathInterpolator(0.2f, 1f, 0.3f, 1f));
-        va.addUpdateListener(x -> {
-            float f = (float) x.getAnimatedValue();
-            sheet.setTranslationY((1f - f) * h);
-            sheet.invalidate();
-            settingsDim.setAlpha((int) (255 * f));
-            float s = 1f - 0.06f * f;
-            homeLayer.setScaleX(s);
-            homeLayer.setScaleY(s);
-        });
-        va.start();
-    }
-
-    void closeSettings() {
-        if (!settingsOpen) return;
-        settingsOpen = false;
-        hideKb();
-        final int h = root.getHeight();
-        final Glass.Panel sh = sheet;
-        final float start = sh != null ? sh.getTranslationY() : 0f;
-        ValueAnimator va = ValueAnimator.ofFloat(0f, 1f);
-        va.setDuration(380);
-        va.setInterpolator(new PathInterpolator(0.4f, 0f, 0.2f, 1f));
-        va.addUpdateListener(x -> {
-            float f = (float) x.getAnimatedValue();
-            if (sh != null) {
-                sh.setTranslationY(start + (h - start) * f);
-                sh.invalidate();
-            }
-            settingsDim.setAlpha((int) (255 * (1f - f)));
-            float s = 0.94f + 0.06f * f;
-            homeLayer.setScaleX(s);
-            homeLayer.setScaleY(s);
-        });
-        va.addListener(new AnimatorListenerAdapter() {
-            @Override public void onAnimationEnd(Animator a) {
-                if (settingsOpen) return;
-                settingsLayer.removeAllViews();
-                settingsLayer.setVisibility(View.GONE);
-                sheet = null;
-                lockPreview = null;
-                homeLayer.setScaleX(1f);
-                homeLayer.setScaleY(1f);
-                invalidateGlass();
-            }
-        });
-        va.start();
+        return settingsScroll;
     }
 
     void refreshSettings() {
         if (!settingsOpen || settingsCol == null) return;
+        if (appPanel != null) {
+            appPanel.dark = light ? 0xF0F2F2F7 : 0xF00B0F1C;
+            appPanel.invalidate();
+        }
+        setLightBars(light);
         final int y = settingsScroll.getScrollY();
         settingsCol.removeAllViews();
         fillSettings(settingsCol);
@@ -1378,6 +1415,93 @@ public class MainActivity extends Activity {
         hdr.addView(done);
         c.addView(hdr);
 
+        // --- profil
+        LinearLayout pg = group(c);
+        ((LinearLayout.LayoutParams) pg.getLayoutParams()).topMargin = dp(14);
+        LinearLayout pr = hrow();
+        pr.setPadding(dp(14), dp(14), dp(14), dp(14));
+        String pname = sp.getString("name", "Straypex");
+        TextView av = text(pname.isEmpty() ? "A" : pname.substring(0, 1).toUpperCase(TR), 26, true);
+        av.setTextColor(Color.WHITE);
+        av.setGravity(Gravity.CENTER);
+        GradientDrawable avd = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF5AA0FF, 0xFF1E5BFF});
+        avd.setShape(GradientDrawable.OVAL);
+        av.setBackground(avd);
+        pr.addView(av, new LinearLayout.LayoutParams(dp(62), dp(62)));
+        LinearLayout pc = new LinearLayout(this);
+        pc.setOrientation(LinearLayout.VERTICAL);
+        pc.setPadding(dp(14), 0, 0, 0);
+        pc.addView(text(pname.isEmpty() ? "AIROS" : pname, 21, true));
+        TextView ps = text("AIROS hesabı · dokun ve adını değiştir", 13, false);
+        ps.setTextColor(FG2);
+        pc.addView(ps);
+        pr.addView(pc, new LinearLayout.LayoutParams(0, WRAP, 1f));
+        TextView arr = text("›", 22, false);
+        arr.setTextColor(FG3);
+        pr.addView(arr);
+        pr.setOnClickListener(x -> renameDialog());
+        pg.addView(pr);
+
+        // --- sistem (Android sayfalarını açar)
+        LinearLayout sg = group(c);
+        ((LinearLayout.LayoutParams) sg.getLayoutParams()).topMargin = dp(22);
+        sg.addView(iconRow("plane", 0xFFFF9500, "Uçak modu", "", () -> sys(Settings.ACTION_AIRPLANE_MODE_SETTINGS)));
+        dividerI(sg);
+        sg.addView(iconRow("wifi", 0xFF007AFF, "Wi-Fi", "", () -> sys(Settings.ACTION_WIFI_SETTINGS)));
+        dividerI(sg);
+        sg.addView(iconRow("bt", 0xFF007AFF, "Bluetooth", "", () -> sys(Settings.ACTION_BLUETOOTH_SETTINGS)));
+        dividerI(sg);
+        sg.addView(iconRow("cell", 0xFF34C759, "Mobil veri", "", () -> sys(Settings.ACTION_DATA_ROAMING_SETTINGS)));
+
+        sg = group(c);
+        ((LinearLayout.LayoutParams) sg.getLayoutParams()).topMargin = dp(22);
+        sg.addView(iconRow("bell", 0xFFFF3B30, "Bildirimler", "", () -> sys("android.settings.NOTIFICATION_SETTINGS")));
+        dividerI(sg);
+        sg.addView(iconRow("sound", 0xFFFF2D55, "Ses ve titreşim", "", () -> sys(Settings.ACTION_SOUND_SETTINGS)));
+        dividerI(sg);
+        sg.addView(iconRow("sun", 0xFF007AFF, "Ekran ve parlaklık", "", () -> sys(Settings.ACTION_DISPLAY_SETTINGS)));
+        dividerI(sg);
+        sg.addView(iconRow("battery", 0xFF34C759, "Pil", "", () -> sys(Intent.ACTION_POWER_USAGE_SUMMARY)));
+
+        sg = group(c);
+        ((LinearLayout.LayoutParams) sg.getLayoutParams()).topMargin = dp(22);
+        sg.addView(iconRow("lock", 0xFF0A84FF, "Gizlilik ve güvenlik", "", () -> sys(Settings.ACTION_SECURITY_SETTINGS)));
+        dividerI(sg);
+        sg.addView(iconRow("pin", 0xFF0A84FF, "Konum", "", () -> sys(Settings.ACTION_LOCATION_SOURCE_SETTINGS)));
+        dividerI(sg);
+        sg.addView(iconRow("apps", 0xFF5856D6, "Uygulamalar", "", () -> sys(Settings.ACTION_APPLICATION_SETTINGS)));
+        dividerI(sg);
+        sg.addView(iconRow("disk", 0xFF8E8E93, "Depolama", "", () -> sys(Settings.ACTION_INTERNAL_STORAGE_SETTINGS)));
+
+        sg = group(c);
+        ((LinearLayout.LayoutParams) sg.getLayoutParams()).topMargin = dp(22);
+        sg.addView(iconRow("person", 0xFF007AFF, "Erişilebilirlik", "", () -> sys(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        dividerI(sg);
+        sg.addView(iconRow("globe", 0xFF007AFF, "Dil ve bölge", "", () -> sys(Settings.ACTION_LOCALE_SETTINGS)));
+        dividerI(sg);
+        sg.addView(iconRow("clock", 0xFF8E8E93, "Tarih ve saat", "", () -> sys(Settings.ACTION_DATE_SETTINGS)));
+        dividerI(sg);
+        sg.addView(iconRow("info", 0xFF8E8E93, "Telefon hakkında", Build.MODEL, () -> sys(Settings.ACTION_DEVICE_INFO_SETTINGS)));
+        dividerI(sg);
+        sg.addView(iconRow("gear", 0xFF8E8E93, "Tüm Android ayarları", "", () -> sys(Settings.ACTION_SETTINGS)));
+
+        // --- AIROS görünüm
+        section(c, "AIROS · GÖRÜNÜM");
+        sg = group(c);
+        sg.addView(iconRowView("theme", 0xFF1C1C1E, "Tema", seg(new String[]{"Açık", "Koyu"}, theme, k -> {
+            theme = k;
+            sp.edit().putInt("theme", k).apply();
+            applyTheme();
+            buildHome();
+            refreshSettings();
+        })));
+        dividerI(sg);
+        sg.addView(iconRowView("gear", 0xFF007AFF, "Ayarlar simgesi AIROS'u açsın", sw(interceptSettings, on -> {
+            interceptSettings = on;
+            sp.edit().putBoolean("intSet", on).apply();
+            loadApps();
+        })));
+
         // --- duvar kâğıdı
         section(c, "DUVAR KÂĞIDI");
         LinearLayout g = group(c);
@@ -1393,7 +1517,7 @@ public class MainActivity extends Activity {
         lc.setOrientation(LinearLayout.VERTICAL);
         lc.setPadding(dp(16), 0, 0, 0);
         TextView info = text("Kilit ekranına ayrı duvar kâğıdı seç, bulanıklaştır ya da karart. Sonra uygula.", 14, false);
-        info.setTextColor(0xB3FFFFFF);
+        info.setTextColor(FG2);
         lc.addView(info);
         TextView apply = text("Kilit ekranına uygula", 15, true);
         apply.setGravity(Gravity.CENTER);
@@ -1511,8 +1635,8 @@ public class MainActivity extends Activity {
         divider(g);
         g.addView(linkRow("Android ayarları", "", () -> safeStart(new Intent(Settings.ACTION_SETTINGS))));
 
-        TextView foot = text("AIROS 2.1 · Straypex", 13, false);
-        foot.setTextColor(0x66FFFFFF);
+        TextView foot = text("AIROS 3.0 · Straypex", 13, false);
+        foot.setTextColor(FG3);
         foot.setGravity(Gravity.CENTER);
         foot.setPadding(0, dp(26), 0, 0);
         c.addView(foot, new LinearLayout.LayoutParams(MATCH, WRAP));
@@ -1613,12 +1737,14 @@ public class MainActivity extends Activity {
             iv.setImageBitmap(bmp);
             f.addView(iv, new FrameLayout.LayoutParams(MATCH, MATCH));
         } else {
-            f.setBackgroundColor(0x33FFFFFF);
+            f.setBackgroundColor(light ? 0x14000000 : 0x33FFFFFF);
             TextView plus = text("+", 30, false);
+            plus.setTextColor(FG);
             plus.setGravity(Gravity.CENTER);
             f.addView(plus, new FrameLayout.LayoutParams(MATCH, MATCH));
         }
         TextView t = text(label, 10, true);
+        t.setTextColor(Color.WHITE);
         t.setGravity(Gravity.CENTER);
         t.setSingleLine(true);
         shadow(t);
@@ -1669,7 +1795,7 @@ public class MainActivity extends Activity {
             names[k] = a != null ? a.label : keys.get(k);
             chk[k] = true;
         }
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        new AlertDialog.Builder(this, light ? android.R.style.Theme_DeviceDefault_Light_Dialog_Alert : android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle("Gizli uygulamalar")
                 .setMultiChoiceItems(names, chk, (d, which, on) -> chk[which] = on)
                 .setPositiveButton("Kaydet", (d, which) -> {
@@ -1689,7 +1815,7 @@ public class MainActivity extends Activity {
     TextView text(String s, float size, boolean bold) {
         TextView t = new TextView(this);
         t.setText(s);
-        t.setTextColor(Color.WHITE);
+        t.setTextColor(FG);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, size);
         if (bold && size >= 24) t.setTypeface(Typeface.DEFAULT_BOLD);
         else t.setTypeface(Typeface.create(bold ? "sans-serif-medium" : "sans-serif", Typeface.NORMAL));
@@ -1705,7 +1831,7 @@ public class MainActivity extends Activity {
 
     void section(LinearLayout c, String s) {
         TextView t = text(s, 13, false);
-        t.setTextColor(0x8CFFFFFF);
+        t.setTextColor(FG2);
         t.setLetterSpacing(0.04f);
         t.setPadding(dp(16), dp(26), 0, dp(8));
         c.addView(t);
@@ -1716,9 +1842,9 @@ public class MainActivity extends Activity {
         LinearLayout g = new LinearLayout(this);
         g.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable d = new GradientDrawable();
-        d.setColor(0x1FFFFFFF);
+        d.setColor(CARD);
         d.setCornerRadius(dp(18));
-        d.setStroke(1, 0x14FFFFFF);
+        if (!light) d.setStroke(1, 0x14FFFFFF);
         g.setBackground(d);
         c.addView(g, new LinearLayout.LayoutParams(MATCH, WRAP));
         return g;
@@ -1735,15 +1861,74 @@ public class MainActivity extends Activity {
 
     View linkRow(String label, String value, Runnable act) {
         TextView vt = text((value.isEmpty() ? "" : value + "  ") + "›", 16, false);
-        vt.setTextColor(0x80FFFFFF);
+        vt.setTextColor(FG3);
         View r = row(label, vt);
         r.setOnClickListener(x -> act.run());
         return r;
     }
 
+    View iconRow(String glyph, int color, String label, String value, Runnable act) {
+        TextView vt = text((value == null || value.isEmpty() ? "" : value + "  ") + "›", 16, false);
+        vt.setTextColor(FG3);
+        View r = iconRowView(glyph, color, label, vt);
+        if (act != null) r.setOnClickListener(x -> act.run());
+        return r;
+    }
+
+    View iconRowView(String glyph, int color, String label, View right) {
+        LinearLayout r = hrow();
+        r.setMinimumHeight(dp(52));
+        r.setPadding(dp(14), dp(6), dp(12), dp(6));
+        Glyph g = new Glyph(this, glyph, Color.WHITE, color);
+        LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(dp(30), dp(30));
+        gl.rightMargin = dp(14);
+        r.addView(g, gl);
+        TextView t = text(label, 16, false);
+        r.addView(t, new LinearLayout.LayoutParams(0, WRAP, 1f));
+        if (right != null) r.addView(right);
+        return r;
+    }
+
+    void dividerI(LinearLayout g) {
+        View d = new View(this);
+        d.setBackgroundColor(LINE);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH, Math.max(1, dp(0.5f)));
+        lp.leftMargin = dp(58);
+        g.addView(d, lp);
+    }
+
+    void sys(String action) {
+        try {
+            Intent i = new Intent(action);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (Exception e) {
+            safeStart(new Intent(Settings.ACTION_SETTINGS));
+        }
+    }
+
+    void renameDialog() {
+        final EditText e = new EditText(this);
+        e.setText(sp.getString("name", "Straypex"));
+        e.setSingleLine(true);
+        e.setSelectAllOnFocus(true);
+        FrameLayout f = new FrameLayout(this);
+        f.setPadding(dp(22), dp(8), dp(22), 0);
+        f.addView(e);
+        new AlertDialog.Builder(this, light ? android.R.style.Theme_DeviceDefault_Light_Dialog_Alert : android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Adın")
+                .setView(f)
+                .setPositiveButton("Kaydet", (d, w) -> {
+                    sp.edit().putString("name", e.getText().toString().trim()).apply();
+                    refreshSettings();
+                })
+                .setNegativeButton("İptal", null)
+                .show();
+    }
+
     void divider(LinearLayout g) {
         View d = new View(this);
-        d.setBackgroundColor(0x1AFFFFFF);
+        d.setBackgroundColor(LINE);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH, Math.max(1, dp(0.5f)));
         lp.leftMargin = dp(16);
         g.addView(d, lp);
@@ -1753,7 +1938,7 @@ public class MainActivity extends Activity {
         Switch s = new Switch(this);
         s.setChecked(on);
         s.setThumbTintList(ColorStateList.valueOf(Color.WHITE));
-        s.setTrackTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked}, {}}, new int[]{GREEN, 0x55FFFFFF}));
+        s.setTrackTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked}, {}}, new int[]{GREEN, light ? 0x29000000 : 0x55FFFFFF}));
         s.setOnCheckedChangeListener((btn, val) -> {
             btn.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
             cbk.accept(val);
@@ -1764,7 +1949,7 @@ public class MainActivity extends Activity {
     LinearLayout seg(String[] opts, int sel, IntConsumer cbk) {
         LinearLayout l = hrow();
         GradientDrawable bgd = new GradientDrawable();
-        bgd.setColor(0x26FFFFFF);
+        bgd.setColor(light ? 0x14000000 : 0x26FFFFFF);
         bgd.setCornerRadius(dp(10));
         l.setBackground(bgd);
         l.setPadding(dp(2), dp(2), dp(2), dp(2));
@@ -1789,13 +1974,14 @@ public class MainActivity extends Activity {
     void styleSeg(TextView t, boolean on) {
         if (on) {
             GradientDrawable d = new GradientDrawable();
-            d.setColor(0x59FFFFFF);
+            d.setColor(light ? Color.WHITE : 0x59FFFFFF);
             d.setCornerRadius(dp(8));
+            if (light) d.setStroke(1, 0x14000000);
             t.setBackground(d);
-            t.setTextColor(Color.WHITE);
+            t.setTextColor(FG);
         } else {
             t.setBackground(null);
-            t.setTextColor(0xB3FFFFFF);
+            t.setTextColor(light ? 0x99000000 : 0xB3FFFFFF);
         }
     }
 
@@ -1809,8 +1995,8 @@ public class MainActivity extends Activity {
         sb.setMax(max);
         sb.setProgress(val);
         sb.setProgressTintList(ColorStateList.valueOf(ACCENT));
-        sb.setThumbTintList(ColorStateList.valueOf(Color.WHITE));
-        sb.setProgressBackgroundTintList(ColorStateList.valueOf(0x55FFFFFF));
+        sb.setThumbTintList(ColorStateList.valueOf(light ? ACCENT : Color.WHITE));
+        sb.setProgressBackgroundTintList(ColorStateList.valueOf(light ? 0x33000000 : 0x55FFFFFF));
         sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar s, int p, boolean user) {
                 if (user && live != null) live.accept(p);
@@ -1830,7 +2016,7 @@ public class MainActivity extends Activity {
 
     TextView note(String s) {
         TextView t = text(s, 13, false);
-        t.setTextColor(0x99FFFFFF);
+        t.setTextColor(FG2);
         t.setPadding(dp(16), dp(10), dp(16), dp(12));
         return t;
     }
@@ -1884,10 +2070,7 @@ public class MainActivity extends Activity {
     // ================================================================== AIROS'un kendi uygulamaları
 
     void openInternal(AppItem a, View from) {
-        if ("settings".equals(a.internal)) {
-            openSettings();
-            return;
-        }
+        if ("settings".equals(a.internal) && settingsOpen) return;
         if (appOpen != null || root.getWidth() == 0) return;
         RectF r = null;
         if (from != null && from.isAttachedToWindow()) {
@@ -1914,29 +2097,58 @@ public class MainActivity extends Activity {
         appPanel = new Glass.Panel(this, dp(40));
         appPanel.rim = false;
         View content;
-        if ("notes".equals(a.internal)) {
-            appPanel.dark = 0xE00B0E18;
+        boolean lightBars = light;
+        if ("settings".equals(a.internal)) {
+            settingsOpen = true;
+            appPanel.dark = light ? 0xF0F2F2F7 : 0xF00B0F1C;
+            content = buildSettingsContent();
+        } else if ("notes".equals(a.internal)) {
+            appPanel.dark = light ? 0xF0F2F2F7 : 0xE00B0E18;
             content = buildNotes();
+        } else if ("web".equals(a.internal)) {
+            appPanel.dark = light ? 0xFFF7F7FA : 0xFF0D1018;
+            browser = new Browser(this);
+            content = browser.build(pendingIncog, pendingUrl);
+            lightBars = light && !pendingIncog;
+            pendingIncog = false;
+            pendingUrl = null;
         } else {
             appPanel.dark = 0xFA000000;
             content = buildCalc();
+            lightBars = false;
         }
+        setLightBars(lightBars);
         appPanel.addView(content, new FrameLayout.LayoutParams(MATCH, MATCH));
         appLayer.addView(appPanel, new FrameLayout.LayoutParams(MATCH, MATCH));
         appLayer.setVisibility(View.VISIBLE);
         animateApp(true, null);
     }
 
+    void openWeb(String url, boolean incog) {
+        AppItem a = byKey.get("airos:web");
+        if (a == null) return;
+        pendingUrl = url;
+        pendingIncog = incog;
+        openInternal(a, iconViews.get(a.key));
+    }
+
     void closeInternal() {
         if (appOpen == null) return;
         appOpen = null;
+        settingsOpen = false;
+        imeView = null;
         hideKb();
+        setLightBars(false);
+        final Browser br = browser;
+        browser = null;
         final View from = appFrom;
         animateApp(false, () -> {
             appLayer.removeAllViews();
             appLayer.setVisibility(View.GONE);
             appPanel = null;
             notesBox = null;
+            lockPreview = null;
+            if (br != null) br.destroy();
             if (from != null) from.setAlpha(1f);
             homeLayer.setScaleX(1f);
             homeLayer.setScaleY(1f);
@@ -2002,7 +2214,7 @@ public class MainActivity extends Activity {
 
     // ---- Notlar
 
-    static final int NOTE_Y = 0xFFFFD60A;
+    static final int NOTE_Y = 0xFFE0A800;
 
     JSONArray notes() {
         try {
@@ -2032,6 +2244,7 @@ public class MainActivity extends Activity {
     void showNotesList() {
         final FrameLayout box = notesBox;
         if (box == null) return;
+        imeView = null;
         hideKb();
         boolean back = box.getTag() != null;
         box.setTag(null);
@@ -2056,7 +2269,7 @@ public class MainActivity extends Activity {
         col.addView(title);
         final JSONArray j = notes();
         TextView cnt = text(j.length() + " not", 14, false);
-        cnt.setTextColor(0x8CFFFFFF);
+        cnt.setTextColor(FG2);
         cnt.setPadding(0, dp(2), 0, dp(8));
         col.addView(cnt);
 
@@ -2078,16 +2291,16 @@ public class MainActivity extends Activity {
             LinearLayout card = new LinearLayout(this);
             card.setOrientation(LinearLayout.VERTICAL);
             GradientDrawable cd = new GradientDrawable();
-            cd.setColor(0x1FFFFFFF);
+            cd.setColor(CARD);
             cd.setCornerRadius(dp(18));
-            cd.setStroke(1, 0x14FFFFFF);
+            if (!light) cd.setStroke(1, 0x14FFFFFF);
             card.setBackground(cd);
             card.setPadding(dp(16), dp(14), dp(16), dp(14));
             TextView h = text(head, 17, true);
             h.setSingleLine(true);
             h.setEllipsize(TextUtils.TruncateAt.END);
             TextView sub = text(df.format(new Date(o.optLong("d"))) + "   " + rest, 14, false);
-            sub.setTextColor(0x99FFFFFF);
+            sub.setTextColor(FG2);
             sub.setSingleLine(true);
             sub.setEllipsize(TextUtils.TruncateAt.END);
             sub.setPadding(0, dp(4), 0, 0);
@@ -2101,7 +2314,7 @@ public class MainActivity extends Activity {
         }
         if (j.length() == 0) {
             TextView e = text("Henüz not yok. + Yeni ile başla.", 15, false);
-            e.setTextColor(0x8CFFFFFF);
+            e.setTextColor(FG2);
             e.setPadding(0, dp(30), 0, 0);
             e.setGravity(Gravity.CENTER);
             list.addView(e, new LinearLayout.LayoutParams(MATCH, WRAP));
@@ -2144,6 +2357,8 @@ public class MainActivity extends Activity {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(dp(20), insT + dp(12), dp(20), insB + dp(10));
+        imeView = col;
+        imeExtra = dp(10);
 
         final EditText ed = new EditText(this);
         LinearLayout top = hrow();
@@ -2168,8 +2383,8 @@ public class MainActivity extends Activity {
         col.addView(top);
 
         ed.setBackground(null);
-        ed.setTextColor(Color.WHITE);
-        ed.setHintTextColor(0x66FFFFFF);
+        ed.setTextColor(FG);
+        ed.setHintTextColor(FG3);
         ed.setHint("İlk satır başlık olur…");
         ed.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
         ed.setGravity(Gravity.TOP);
@@ -2396,7 +2611,7 @@ public class MainActivity extends Activity {
             ResolveInfo r = getPackageManager().resolveActivity(h, PackageManager.MATCH_DEFAULT_ONLY);
             if (r != null && r.activityInfo != null && getPackageName().equals(r.activityInfo.packageName)) return;
         } catch (Exception ignored) { }
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        new AlertDialog.Builder(this, light ? android.R.style.Theme_DeviceDefault_Light_Dialog_Alert : android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle("AIROS hazır")
                 .setMessage("Ana ekran tuşuna basınca AIROS açılsın mı?")
                 .setPositiveButton("Varsayılan yap", (d, w) -> openHomeSettings())
@@ -2476,6 +2691,10 @@ public class MainActivity extends Activity {
         public View getView(int p, View cv, ViewGroup parent) {
             LinearLayout l = cv instanceof LinearLayout ? (LinearLayout) cv : makeIcon();
             bind(l, data.get(p), true);
+            TextView t = (TextView) l.getChildAt(1);
+            t.setTextColor(FG);
+            if (light) t.setShadowLayer(0, 0, 0, 0);
+            else shadow(t);
             return l;
         }
     }

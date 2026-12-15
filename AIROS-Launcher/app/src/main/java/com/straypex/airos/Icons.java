@@ -117,6 +117,46 @@ final class Icons {
                 for (float y : ys) c.drawLine(pad + box * 0.18f, pad + box * y, pad + box * 0.82f, pad + box * y, p);
                 break;
             }
+            case "web": {
+                if (airos) gradientBg(c, pad, box, c1, c2);
+                else solid(c, pad, box, Color.WHITE);
+                float rr = box * 0.37f;
+                if (!airos) {
+                    p.setShader(new LinearGradient(cx, cy - rr, cx, cy + rr, 0xFF3FA9FF, 0xFF0A5BD8, Shader.TileMode.CLAMP));
+                    c.drawCircle(cx, cy, rr, p);
+                    p.setShader(null);
+                } else {
+                    p.setStyle(Paint.Style.STROKE);
+                    p.setStrokeWidth(box * 0.05f);
+                    p.setColor(Color.WHITE);
+                    c.drawCircle(cx, cy, rr, p);
+                    p.setStyle(Paint.Style.FILL);
+                }
+                p.setColor(airos ? 0x80FFFFFF : 0xB3FFFFFF);
+                for (int k = 0; k < 12; k++) {
+                    double ang = Math.PI / 6 * k;
+                    c.drawCircle((float) (cx + Math.cos(ang) * rr * 0.8), (float) (cy + Math.sin(ang) * rr * 0.8), box * 0.012f, p);
+                }
+                Path nd = new Path();
+                float nl = rr * 0.78f, nw = rr * 0.17f;
+                c.save();
+                c.rotate(45, cx, cy);
+                nd.moveTo(cx, cy - nl);
+                nd.lineTo(cx + nw, cy);
+                nd.lineTo(cx - nw, cy);
+                nd.close();
+                p.setColor(airos ? Color.WHITE : 0xFFFF3B30);
+                c.drawPath(nd, p);
+                nd.reset();
+                nd.moveTo(cx, cy + nl);
+                nd.lineTo(cx + nw, cy);
+                nd.lineTo(cx - nw, cy);
+                nd.close();
+                p.setColor(airos ? 0x99FFFFFF : Color.WHITE);
+                c.drawPath(nd, p);
+                c.restore();
+                break;
+            }
             default: {
                 if (airos) gradientBg(c, pad, box, c1, c2);
                 else gradient(c, pad, box, 0xFF3A3A3C, 0xFF151517);
