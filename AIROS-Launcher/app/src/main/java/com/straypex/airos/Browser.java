@@ -345,15 +345,26 @@ class Browser {
             Glyph g = new Glyph(m, "mask", 0xFFC9B8FF, 0);
             c.addView(g, new LinearLayout.LayoutParams(m.dp(54), m.dp(54)));
         }
-        TextView t = m.text(incog ? "Gizli Mod" : "AIROS Web", 34, true);
+        TextView t = m.text(incog ? "Gizli Mod" : "Air Web", 34, true);
         t.setTextColor(fg);
         c.addView(t);
         TextView s = m.text(incog
                 ? "Bu modda gezdiğin sayfalar geçmişe yazılmaz, çerez ve site verisi kaydedilmez. Normal moda dönünce bu sekme tamamen silinir."
-                : "Arama motoru: " + ENG_N[engine()] + " · değiştirmek için ⋯ menüsü", 14, false);
+                : "Arama motoru", 14, false);
         s.setTextColor(fg2);
-        s.setPadding(0, m.dp(6), 0, m.dp(18));
+        s.setPadding(0, m.dp(6), 0, m.dp(8));
         c.addView(s);
+        if (!incog) {
+            android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(m);
+            hs.setHorizontalScrollBarEnabled(false);
+            hs.addView(m.seg(ENG_N, engine(), k -> {
+                m.sp.edit().putInt("web_engine", k).apply();
+                m.toast("Arama motoru: " + ENG_N[k]);
+            }));
+            LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(-1, -2);
+            hl.bottomMargin = m.dp(10);
+            c.addView(hs, hl);
+        }
 
         label(c, "Favoriler", fg);
         LinearLayout row = null;
@@ -493,10 +504,7 @@ class Browser {
                 "Yer imleri",
                 "Geçmiş",
                 "Arama motoru: " + ENG_N[engine()],
-                "Masaüstü sitesi: " + (desktop ? "Açık" : "Kapalı"),
-                "Paylaş",
-                "Geçmişi temizle",
-                "Tarayıcıyı kapat"};
+                "Kapat"};
         new AlertDialog.Builder(m, dialogTheme())
                 .setItems(items, (dlg, which) -> {
                     switch (which) {
@@ -510,27 +518,7 @@ class Browser {
                         case 2: pick("web_bm", "Yer imleri"); break;
                         case 3: pick("web_hist", "Geçmiş"); break;
                         case 4: engines(); break;
-                        case 5:
-                            desktop = !desktop;
-                            web.getSettings().setUserAgentString(desktop ? DESKTOP_UA : null);
-                            if (onPage) web.reload();
-                            m.toast(desktop ? "Masaüstü sitesi açık" : "Mobil site");
-                            break;
-                        case 6:
-                            if (!onPage) { m.toast("Önce bir sayfa aç"); break; }
-                            Intent i = new Intent(Intent.ACTION_SEND);
-                            i.setType("text/plain");
-                            i.putExtra(Intent.EXTRA_TEXT, web.getUrl());
-                            m.safeStart(Intent.createChooser(i, "Paylaş"));
-                            break;
-                        case 7:
-                            m.sp.edit().putString("web_hist", "[]").apply();
-                            web.clearHistory();
-                            web.clearCache(true);
-                            if (startPage.getVisibility() == View.VISIBLE) buildStart();
-                            m.toast("Geçmiş temizlendi");
-                            break;
-                        case 8: m.closeInternal(); break;
+                        case 5: m.closeInternal(); break;
                     }
                 }).show();
     }

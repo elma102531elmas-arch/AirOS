@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">AIROS</string>
+    <string name="app_name">Air OS</string>
 
     <style name="Theme.Airos" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowShowWallpaper">false</item>

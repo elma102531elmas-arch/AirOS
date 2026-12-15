@@ -56,7 +56,9 @@ final class Icons {
                 solid(c, pad, box, Color.WHITE);
                 inset(c, d, pad, box, 0.72f);
             }
+            gloss(c, pad, box);
             mask(c, s, pad, box);
+            rim(c, pad, box);
         } else {
             gradientBg(c, pad, box, c1, c2);
             Drawable mono = null;
@@ -117,6 +119,20 @@ final class Icons {
                 for (float y : ys) c.drawLine(pad + box * 0.18f, pad + box * y, pad + box * 0.82f, pad + box * y, p);
                 break;
             }
+            case "games": {
+                if (airos) gradientBg(c, pad, box, c1, c2);
+                else gradient(c, pad, box, 0xFF5B95FF, 0xFF1F49E0);
+                p.setColor(Color.WHITE);
+                RectF body = new RectF(pad + box * 0.14f, pad + box * 0.32f, pad + box * 0.86f, pad + box * 0.72f);
+                c.drawRoundRect(body, box * 0.2f, box * 0.2f, p);
+                p.setColor(airos ? c2 : 0xFF2A5BF0);
+                float u = box / 24f;
+                c.drawRect(pad + 6 * u, pad + 11.4f * u, pad + 10.5f * u, pad + 13.6f * u, p);
+                c.drawRect(pad + 7.15f * u, pad + 10.25f * u, pad + 9.35f * u, pad + 14.75f * u, p);
+                c.drawCircle(pad + 15.5f * u, pad + 11.3f * u, 1.2f * u, p);
+                c.drawCircle(pad + 17.8f * u, pad + 13.6f * u, 1.2f * u, p);
+                break;
+            }
             case "web": {
                 if (airos) gradientBg(c, pad, box, c1, c2);
                 else solid(c, pad, box, Color.WHITE);
@@ -171,9 +187,9 @@ final class Icons {
                 }
             }
         }
-        if (airos) gloss(c, pad, box);
+        gloss(c, pad, box);
         mask(c, s, pad, box);
-        if (airos) rim(c, pad, box);
+        rim(c, pad, box);
         return withShadow(layer, s);
     }
 

@@ -165,6 +165,22 @@ public class MainActivity extends Activity {
     }
 
     int layoutMode, wallSource, launchAnim;
+    Widgets widgets;
+    AirSettings airSet;
+    FrameLayout folderLayer;
+    boolean folderOpen, splashShown;
+    static final String[] DUP = {"com.miui.calculator", "com.android.calculator2", "com.google.android.calculator",
+            "com.sec.android.app.popupcalculator", "com.coloros.calculator", "com.miui.notes", "com.mi.globalbrowser",
+            "com.android.browser", "com.miui.browser", "com.heytap.browser", "com.sec.android.app.sbrowser"};
+
+    static boolean isDup(String pkg) {
+        for (String d : DUP) if (d.equals(pkg)) return true;
+        return false;
+    }
+
+    int dialogTheme() {
+        return light ? android.R.style.Theme_DeviceDefault_Light_Dialog_Alert : android.R.style.Theme_DeviceDefault_Dialog_Alert;
+    }
     boolean parallaxOn, realBlur, permPending;
     LaunchView launchView;
     View launchFrom;
@@ -247,6 +263,8 @@ public class MainActivity extends Activity {
         um = (UserManager) getSystemService(Context.USER_SERVICE);
         readPrefs();
         parallax = parallaxOn ? dp(36) : 0;
+        widgets = new Widgets(this);
+        airSet = new AirSettings(this);
         setupWindow();
         buildUi();
         setContentView(root);
@@ -275,7 +293,37 @@ public class MainActivity extends Activity {
             try { WallpaperManager.getInstance(this).addOnColorsChangedListener(l, ui); } catch (Exception ignored) { }
         }
         loadApps();
+        showBootSplash();
         handleDemo(getIntent());
+    }
+
+    /** Air OS açılış ekranı: logo + dönen çember. */
+    void showBootSplash() {
+        if (splashShown) return;
+        splashShown = true;
+        final FrameLayout sp0 = new FrameLayout(this);
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xFF06143A, 0xFF020818, 0xFF06143A});
+        sp0.setBackground(g);
+        sp0.setClickable(true);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.CENTER);
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.air_logo);
+        logo.setAdjustViewBounds(true);
+        col.addView(logo, new LinearLayout.LayoutParams(dp(230), WRAP));
+        android.widget.ProgressBar pb = new android.widget.ProgressBar(this);
+        pb.setIndeterminateTintList(ColorStateList.valueOf(0x99FFFFFF));
+        LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(dp(34), dp(34));
+        pl.topMargin = dp(56);
+        col.addView(pb, pl);
+        sp0.addView(col, new FrameLayout.LayoutParams(MATCH, MATCH));
+        root.addView(sp0, new FrameLayout.LayoutParams(MATCH, MATCH));
+        logo.setAlpha(0f);
+        logo.setScaleX(0.9f);
+        logo.setScaleY(0.9f);
+        logo.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(600).setInterpolator(new PathInterpolator(0.2f, 0.9f, 0.2f, 1f)).start();
+        ui.postDelayed(() -> sp0.animate().alpha(0f).setDuration(380).withEndAction(() -> root.removeView(sp0)).start(), 1500);
     }
 
     /** Ekran görüntüsü otomasyonu için: am start --ei iconStyle 2 --es open notes ... */
@@ -291,6 +339,13 @@ public class MainActivity extends Activity {
             sp.edit().putInt("layout", layoutMode).apply();
             pager.page = 0;
             buildHome();
+        }
+        if (it.hasExtra("wallSrc")) {
+            wallSource = it.getIntExtra("wallSrc", 0);
+            if (it.hasExtra("wall")) wall = it.getIntExtra("wall", 7);
+            sp.edit().putInt("wallSrc", wallSource).putInt("wall", wall).apply();
+            applyWallSource();
+            loadWallpaper();
         }
         if (it.hasExtra("theme")) {
             theme = it.getIntExtra("theme", 0);
@@ -320,6 +375,8 @@ public class MainActivity extends Activity {
         ui.postDelayed(() -> {
             if (o.equals("settings")) {
                 openSettings();
+                String pg = it.getStringExtra("page");
+                if (pg != null) airSet.push(pg);
                 if (to != null) ui.postDelayed(() -> {
                     View v = sectionViews.get(to);
                     if (v == null) for (String key2 : sectionViews.keySet()) if (key2.startsWith(to)) v = sectionViews.get(key2);
@@ -349,26 +406,26 @@ public class MainActivity extends Activity {
 
     void readPrefs() {
         dockL = getList("dock");
-        hidden = getList("hidden");
-        cols = sp.getInt("cols", 4);
-        rows = sp.getInt("rows", 6);
-        iconDp = sp.getInt("icon", 60);
+        hidden = new ArrayList<>();
+        cols = 4;
+        rows = 6;
+        iconDp = 60;
         sortMode = sp.getInt("sort", 0);
-        blurLvl = sp.getInt("blur", 10);
-        glassLvl = sp.getInt("glass", 40);
-        wall = sp.getInt("wall", 5);
+        blurLvl = 10;
+        glassLvl = 40;
+        wall = sp.getInt("wall", 7);
         lockWall = sp.getInt("lockWall", -2);
-        lockDim = sp.getInt("lockDim", 15);
-        labels = sp.getBoolean("labels", true);
+        lockDim = 0;
+        labels = true;
         widget = sp.getBoolean("widget", true);
-        lockBlur = sp.getBoolean("lockBlur", false);
+        lockBlur = false;
         iconStyle = sp.getInt("iconStyle", 1);
         layoutMode = sp.getInt("layout", 0);
         wallSource = sp.getInt("wallSrc", 0);
-        launchAnim = sp.getInt("launchAnim", 0);
-        parallaxOn = sp.getBoolean("parallax", false);
-        theme = sp.getInt("theme", 0);
-        interceptSettings = sp.getBoolean("intSet", true);
+        launchAnim = 0;
+        parallaxOn = false;
+        theme = sp.getInt("theme", 1);
+        interceptSettings = true;
         iconPx = dp(iconDp);
         applyTheme();
     }
@@ -426,7 +483,8 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int req, String[] perms, int[] res) {
         super.onRequestPermissionsResult(req, perms, res);
-        loadWallpaper();
+        if (req == Widgets.REQ_CAL) widgets.showCalendar();
+        else if (req == 7) loadWallpaper();
         refreshSettings();
     }
 
@@ -434,6 +492,10 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         removeLaunchView();
+        if (folderOpen) closeFolder(false);
+        widgets.refreshWeather(false);
+        widgets.showCalendar();
+        if (settingsOpen) refreshSettings();
         if (permPending) {
             permPending = false;
             loadWallpaper();
@@ -472,6 +534,7 @@ public class MainActivity extends Activity {
         super.onNewIntent(intent);
         hideKb();
         if (menuOpen) dismissMenu();
+        if (folderOpen) closeFolder(false);
         if (appOpen != null) closeInternal();
         else if (settingsOpen) closeSettings();
         else if (sProg > 0f) animateSearch(0f, 0f);
@@ -483,6 +546,8 @@ public class MainActivity extends Activity {
     @Override
     public void onBackPressed() {
         if (menuOpen) dismissMenu();
+        else if (folderOpen) closeFolder(true);
+        else if (settingsOpen && airSet.pop()) { }
         else if (appOpen != null) {
             if ("notes".equals(appOpen) && notesBox != null && notesBox.getTag() != null) showNotesList();
             else if ("web".equals(appOpen) && browser != null && browser.back()) { }
@@ -761,7 +826,7 @@ public class MainActivity extends Activity {
             } catch (Exception e) {
                 safeStart(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
             }
-            toast("AIROS için izni aç, sonra geri dön");
+            toast("Air OS için izni aç, sonra geri dön");
         } else {
             requestPermissions(new String[]{android.Manifest.permission.READ_EXTERNAL_STORAGE}, 7);
         }
@@ -950,7 +1015,7 @@ public class MainActivity extends Activity {
                     long serial = um.getSerialNumberForUser(u);
                     for (LauncherActivityInfo info : la.getActivityList(null, u)) {
                         ComponentName cn = info.getComponentName();
-                        if (cn.getPackageName().equals(me)) continue;
+                        if (cn.getPackageName().equals(me) || isDup(cn.getPackageName())) continue;
                         AppItem a = new AppItem();
                         a.cn = cn;
                         a.user = u;
@@ -971,8 +1036,9 @@ public class MainActivity extends Activity {
             boolean hasSys = false;
             for (AppItem x : list) if ("com.android.settings".equals(x.pkg)) hasSys = true;
             ArrayList<String[]> own = new ArrayList<>();
-            if (!hasSys || !intercept) own.add(new String[]{"settings", "AIROS"});
-            own.add(new String[]{"web", "AIROS Web"});
+            if (!hasSys || !intercept) own.add(new String[]{"settings", "Ayarlar"});
+            own.add(new String[]{"web", "Air Web"});
+            own.add(new String[]{"games", "Oyunlar"});
             own.add(new String[]{"notes", "Notlar"});
             own.add(new String[]{"calc", "Hesap Makinesi"});
             for (String[] ow : own) {
@@ -1054,7 +1120,8 @@ public class MainActivity extends Activity {
 
     ArrayList<AppItem> gridApps() {
         ArrayList<AppItem> l = new ArrayList<>();
-        for (AppItem a : apps) if (!hidden.contains(a.key) && !dockL.contains(a.key)) l.add(a);
+        for (AppItem a : apps)
+            if (!hidden.contains(a.key) && !dockL.contains(a.key) && !(a.cat == 0 && a.internal == null)) l.add(a);
         final Collator col = Collator.getInstance(TR);
         switch (sortMode) {
             case 1:
@@ -1154,7 +1221,8 @@ public class MainActivity extends Activity {
             page.setPadding(dp(6), 0, dp(6), 0);
             int cell = 0;
             if (p == 0 && widget) {
-                page.addCell(makeWidget(), 0, cols, 2);
+                page.addCell(wrapW(widgets.weather()), 0, 2, 2);
+                page.addCell(wrapW(widgets.calendar()), 2, 2, 2);
                 cell = cols * 2;
             }
             for (AppItem a : chunks.get(p)) {
@@ -1214,6 +1282,13 @@ public class MainActivity extends Activity {
             dockRow.addView(ic, new LinearLayout.LayoutParams(0, MATCH, 1f));
         }
         dock.setVisibility(dockRow.getChildCount() == 0 ? View.GONE : View.VISIBLE);
+    }
+
+    View wrapW(View v) {
+        FrameLayout f = new FrameLayout(this);
+        f.setPadding(dp(8), dp(4), dp(8), dp(14));
+        f.addView(v, new FrameLayout.LayoutParams(MATCH, MATCH));
+        return f;
     }
 
     View makeWidget() {
@@ -1665,15 +1740,6 @@ public class MainActivity extends Activity {
             putList("dock", dockL);
             buildHome();
         });
-        menuItem(col, "Gizle", FG, () -> {
-            if (!hidden.contains(a.key)) hidden.add(a.key);
-            dockL.remove(a.key);
-            putList("hidden", hidden);
-            putList("dock", dockL);
-            buildHome();
-            filter();
-            toast("Gizlendi · Ayarlar'dan geri alabilirsin");
-        });
         if (a.internal == null) {
             menuItem(col, "Uygulama bilgisi", FG, () -> {
                 try { la.startAppDetailsActivity(a.cn, a.user, null, null); } catch (Exception e) { toast("Açılamadı"); }
@@ -1779,6 +1845,7 @@ public class MainActivity extends Activity {
 
     void openSettingsFrom(View from) {
         if (settingsOpen || appOpen != null || root.getWidth() == 0) return;
+        airSet.stack.clear();
         AppItem a = new AppItem();
         a.internal = "settings";
         openInternal(a, from);
@@ -1813,278 +1880,7 @@ public class MainActivity extends Activity {
     }
 
     void fillSettings(LinearLayout c) {
-        LinearLayout hdr = hrow();
-        TextView title = text("Ayarlar", 32, true);
-        hdr.addView(title, new LinearLayout.LayoutParams(0, WRAP, 1f));
-        TextView done = text("Bitti", 17, true);
-        done.setTextColor(ACCENT);
-        done.setPadding(dp(14), dp(8), dp(6), dp(8));
-        done.setOnClickListener(x -> closeSettings());
-        hdr.addView(done);
-        c.addView(hdr);
-
-        // --- profil
-        LinearLayout pg = group(c);
-        ((LinearLayout.LayoutParams) pg.getLayoutParams()).topMargin = dp(14);
-        LinearLayout pr = hrow();
-        pr.setPadding(dp(14), dp(14), dp(14), dp(14));
-        String pname = sp.getString("name", "Straypex");
-        TextView av = text(pname.isEmpty() ? "A" : pname.substring(0, 1).toUpperCase(TR), 26, true);
-        av.setTextColor(Color.WHITE);
-        av.setGravity(Gravity.CENTER);
-        GradientDrawable avd = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF5AA0FF, 0xFF1E5BFF});
-        avd.setShape(GradientDrawable.OVAL);
-        av.setBackground(avd);
-        pr.addView(av, new LinearLayout.LayoutParams(dp(62), dp(62)));
-        LinearLayout pc = new LinearLayout(this);
-        pc.setOrientation(LinearLayout.VERTICAL);
-        pc.setPadding(dp(14), 0, 0, 0);
-        pc.addView(text(pname.isEmpty() ? "AIROS" : pname, 21, true));
-        TextView ps = text("AIROS hesabı · dokun ve adını değiştir", 13, false);
-        ps.setTextColor(FG2);
-        pc.addView(ps);
-        pr.addView(pc, new LinearLayout.LayoutParams(0, WRAP, 1f));
-        TextView arr = text("›", 22, false);
-        arr.setTextColor(FG3);
-        pr.addView(arr);
-        pr.setOnClickListener(x -> renameDialog());
-        pg.addView(pr);
-
-        // --- sistem (Android sayfalarını açar)
-        LinearLayout sg = group(c);
-        ((LinearLayout.LayoutParams) sg.getLayoutParams()).topMargin = dp(22);
-        sg.addView(iconRow("plane", 0xFFFF9500, "Uçak modu", "", () -> sys(Settings.ACTION_AIRPLANE_MODE_SETTINGS)));
-        dividerI(sg);
-        sg.addView(iconRow("wifi", 0xFF007AFF, "Wi-Fi", "", () -> sys(Settings.ACTION_WIFI_SETTINGS)));
-        dividerI(sg);
-        sg.addView(iconRow("bt", 0xFF007AFF, "Bluetooth", "", () -> sys(Settings.ACTION_BLUETOOTH_SETTINGS)));
-        dividerI(sg);
-        sg.addView(iconRow("cell", 0xFF34C759, "Mobil veri", "", () -> sys(Settings.ACTION_DATA_ROAMING_SETTINGS)));
-
-        sg = group(c);
-        ((LinearLayout.LayoutParams) sg.getLayoutParams()).topMargin = dp(22);
-        sg.addView(iconRow("bell", 0xFFFF3B30, "Bildirimler", "", () -> sys("android.settings.NOTIFICATION_SETTINGS")));
-        dividerI(sg);
-        sg.addView(iconRow("sound", 0xFFFF2D55, "Ses ve titreşim", "", () -> sys(Settings.ACTION_SOUND_SETTINGS)));
-        dividerI(sg);
-        sg.addView(iconRow("sun", 0xFF007AFF, "Ekran ve parlaklık", "", () -> sys(Settings.ACTION_DISPLAY_SETTINGS)));
-        dividerI(sg);
-        sg.addView(iconRow("battery", 0xFF34C759, "Pil", "", () -> sys(Intent.ACTION_POWER_USAGE_SUMMARY)));
-
-        sg = group(c);
-        ((LinearLayout.LayoutParams) sg.getLayoutParams()).topMargin = dp(22);
-        sg.addView(iconRow("lock", 0xFF0A84FF, "Gizlilik ve güvenlik", "", () -> sys(Settings.ACTION_SECURITY_SETTINGS)));
-        dividerI(sg);
-        sg.addView(iconRow("pin", 0xFF0A84FF, "Konum", "", () -> sys(Settings.ACTION_LOCATION_SOURCE_SETTINGS)));
-        dividerI(sg);
-        sg.addView(iconRow("apps", 0xFF5856D6, "Uygulamalar", "", () -> sys(Settings.ACTION_APPLICATION_SETTINGS)));
-        dividerI(sg);
-        sg.addView(iconRow("disk", 0xFF8E8E93, "Depolama", "", () -> sys(Settings.ACTION_INTERNAL_STORAGE_SETTINGS)));
-
-        sg = group(c);
-        ((LinearLayout.LayoutParams) sg.getLayoutParams()).topMargin = dp(22);
-        sg.addView(iconRow("person", 0xFF007AFF, "Erişilebilirlik", "", () -> sys(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
-        dividerI(sg);
-        sg.addView(iconRow("globe", 0xFF007AFF, "Dil ve bölge", "", () -> sys(Settings.ACTION_LOCALE_SETTINGS)));
-        dividerI(sg);
-        sg.addView(iconRow("clock", 0xFF8E8E93, "Tarih ve saat", "", () -> sys(Settings.ACTION_DATE_SETTINGS)));
-        dividerI(sg);
-        sg.addView(iconRow("info", 0xFF8E8E93, "Telefon hakkında", Build.MODEL, () -> sys(Settings.ACTION_DEVICE_INFO_SETTINGS)));
-        dividerI(sg);
-        sg.addView(iconRow("gear", 0xFF8E8E93, "Tüm Android ayarları", "", () -> sys(Settings.ACTION_SETTINGS)));
-
-        // --- AIROS görünüm
-        section(c, "AIROS · GÖRÜNÜM");
-        sg = group(c);
-        sg.addView(iconRowView("theme", 0xFF1C1C1E, "Tema", seg(new String[]{"Açık", "Koyu"}, theme, k -> {
-            theme = k;
-            sp.edit().putInt("theme", k).apply();
-            applyTheme();
-            buildHome();
-            refreshSettings();
-        })));
-        dividerI(sg);
-        sg.addView(iconRowView("apps", 0xFF5856D6, "Açılış", seg(new String[]{"Logo", "Sistem"}, launchAnim, k -> {
-            launchAnim = k;
-            sp.edit().putInt("launchAnim", k).apply();
-        })));
-        dividerI(sg);
-        sg.addView(iconRowView("gear", 0xFF007AFF, "Ayarlar simgesi AIROS'u açsın", sw(interceptSettings, on -> {
-            interceptSettings = on;
-            sp.edit().putBoolean("intSet", on).apply();
-            loadApps();
-        })));
-
-        // --- duvar kâğıdı
-        section(c, "DUVAR KÂĞIDI");
-        LinearLayout g = group(c);
-        g.addView(row("Kaynak", seg(new String[]{"Telefonun", "AIROS"}, wallSource, k -> {
-            wallSource = k;
-            sp.edit().putInt("wallSrc", k).apply();
-            applyWallSource();
-            loadWallpaper();
-            if (iconStyle == Icons.AIROS) ui.postDelayed(this::loadApps, 600);
-            refreshSettings();
-        })));
-        g.addView(note(wallSource == 0
-                ? "Telefonun kendi duvar kâğıdı kullanılır, her yerde aynı kalır. Aşağıdan seçtiğin resim telefonun duvar kâğıdı olur."
-                : "AIROS kendi duvar kâğıdını çizer, telefonun duvar kâğıdı değişmez."));
-        g.addView(wallStrip(false));
-        divider(g);
-        g.addView(row("Kayan duvar kâğıdı", sw(parallaxOn, on -> {
-            parallaxOn = on;
-            sp.edit().putBoolean("parallax", on).apply();
-            parallax = on ? dp(36) : 0;
-            loadWallpaper();
-        })));
-        if (wallSource == 0 && !realBlur) {
-            divider(g);
-            g.addView(linkRow("Gerçek cam bulanıklığı", "İzin ver", this::askWallPerm));
-            g.addView(note("Şu an cam efekti duvar kâğıdının renkleriyle yapılıyor. İzin verirsen gerçek resim bulanıklaşır. AIROS'tan seçtiğin duvar kâğıtları için izin gerekmez."));
-        }
-
-        // --- kilit ekranı
-        section(c, "KİLİT EKRANI");
-        g = group(c);
-        LinearLayout lr = hrow();
-        lr.setPadding(dp(14), dp(14), dp(14), dp(6));
-        lr.addView(lockPreviewView(), new LinearLayout.LayoutParams(dp(96), dp(170)));
-        LinearLayout lc = new LinearLayout(this);
-        lc.setOrientation(LinearLayout.VERTICAL);
-        lc.setPadding(dp(16), 0, 0, 0);
-        TextView info = text("Kilit ekranına ayrı duvar kâğıdı seç, bulanıklaştır ya da karart. Sonra uygula.", 14, false);
-        info.setTextColor(FG2);
-        lc.addView(info);
-        TextView apply = text("Kilit ekranına uygula", 15, true);
-        apply.setGravity(Gravity.CENTER);
-        GradientDrawable ab = new GradientDrawable();
-        ab.setColor(ACCENT);
-        ab.setCornerRadius(dp(14));
-        apply.setBackground(ab);
-        apply.setPadding(dp(12), dp(11), dp(12), dp(11));
-        apply.setStateListAnimator(pressAnim(0.95f));
-        apply.setOnClickListener(x -> applyLock());
-        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(MATCH, WRAP);
-        alp.topMargin = dp(14);
-        lc.addView(apply, alp);
-        lr.addView(lc, new LinearLayout.LayoutParams(0, WRAP, 1f));
-        g.addView(lr);
-        g.addView(wallStrip(true));
-        divider(g);
-        g.addView(row("Bulanık", sw(lockBlur, on -> {
-            lockBlur = on;
-            sp.edit().putBoolean("lockBlur", on).apply();
-            refreshLockPreview();
-        })));
-        divider(g);
-        g.addView(sliderRow("Karartma", 0, 70, lockDim, val -> {
-            lockDim = val;
-            sp.edit().putInt("lockDim", val).apply();
-            refreshLockPreview();
-        }, null));
-
-        // --- ana ekran
-        section(c, "ANA EKRAN");
-        g = group(c);
-        g.addView(row("Sütun", seg(new String[]{"4", "5"}, cols == 5 ? 1 : 0, k -> {
-            cols = k == 0 ? 4 : 5;
-            sp.edit().putInt("cols", cols).apply();
-            buildHome();
-        })));
-        divider(g);
-        g.addView(row("Satır", seg(new String[]{"5", "6", "7"}, Math.max(0, Math.min(2, rows - 5)), k -> {
-            rows = k + 5;
-            sp.edit().putInt("rows", rows).apply();
-            buildHome();
-        })));
-        divider(g);
-        g.addView(row("Sıralama", seg(new String[]{"A-Z", "Z-A", "Sık", "Yeni"}, sortMode, k -> {
-            sortMode = k;
-            sp.edit().putInt("sort", k).apply();
-            buildHome();
-        })));
-        divider(g);
-        g.addView(row("Düzen", seg(new String[]{"Tek liste", "Kategoriler"}, layoutMode, k -> {
-            layoutMode = k;
-            sp.edit().putInt("layout", k).apply();
-            pager.page = 0;
-            buildHome();
-            if (k == 1) toast("Uygulamalar kategorilere ayrıldı: Oyunlar, Sosyal, Medya, Üretkenlik, Araçlar");
-        })));
-        g.addView(note("Kategoriler açıkken AIROS uygulamalarına bakar ve her türü ayrı bir sayfaya koyar: oyunlar bir sayfada, sosyal medya başka bir sayfada…"));
-        divider(g);
-        g.addView(sliderRow("Simge boyutu", 48, 68, iconDp, null, val -> {
-            iconDp = val;
-            sp.edit().putInt("icon", val).apply();
-            iconPx = dp(val);
-            loadApps();
-        }));
-        divider(g);
-        g.addView(row("Simge yazıları", sw(labels, on -> {
-            labels = on;
-            sp.edit().putBoolean("labels", on).apply();
-            buildHome();
-        })));
-        divider(g);
-        g.addView(row("Saat widget'ı", sw(widget, on -> {
-            widget = on;
-            sp.edit().putBoolean("widget", on).apply();
-            buildHome();
-        })));
-
-        // --- simgeler
-        section(c, "SİMGELER");
-        g = group(c);
-        g.addView(row("Simge stili", seg(new String[]{"Orijinal", "iOS", "AIROS"}, iconStyle, k -> {
-            iconStyle = k;
-            sp.edit().putInt("iconStyle", k).apply();
-            loadApps();
-        })));
-        divider(g);
-        g.addView(note("iOS: tüm simgeler aynı yumuşak kare şekilde. AIROS: her uygulama duvar kâğıdının renklerinde cam simge olur."));
-
-        // --- gezinme
-        section(c, "GEZİNME");
-        g = group(c);
-        final int nm = navMode();
-        g.addView(row("Gezinme", seg(new String[]{"3 Tuş", "Hareket"}, nm == 2 ? 1 : 0, this::openNavSettings)));
-        divider(g);
-        String now = nm == 2 ? "Şu an: iPhone gibi hareketle gezinme açık."
-                : nm == 1 ? "Şu an: 2 tuşlu gezinme açık."
-                : nm == 0 ? "Şu an: 3 tuşlu gezinme açık." : "Şu anki mod okunamadı.";
-        g.addView(note(now + " Android bunu sadece kendi ayarlarından değiştirmeye izin veriyor; seçince doğru sayfa açılır."));
-
-        // --- cam
-        section(c, "LIQUID GLASS");
-        g = group(c);
-        g.addView(sliderRow("Bulanıklık", 2, 20, blurLvl, val -> {
-            blurLvl = val;
-            sp.edit().putInt("blur", val).apply();
-            rebuildBlur();
-            invalidateGlass();
-        }, null));
-        divider(g);
-        g.addView(sliderRow("Cam yoğunluğu", 0, 100, glassLvl, val -> {
-            glassLvl = val;
-            sp.edit().putInt("glass", val).apply();
-            Glass.tintAlpha = glassTint();
-            invalidateGlass();
-        }, null));
-
-        // --- uygulamalar & sistem
-        section(c, "UYGULAMALAR");
-        g = group(c);
-        g.addView(linkRow("Gizli uygulamalar", String.valueOf(hidden.size()), this::showHidden));
-        divider(g);
-        g.addView(linkRow("Varsayılan ana ekran", "", this::openHomeSettings));
-        divider(g);
-        g.addView(linkRow("Android ayarları", "", () -> safeStart(new Intent(Settings.ACTION_SETTINGS))));
-
-        TextView foot = text("AIROS 3.2 · Straypex", 13, false);
-        foot.setTextColor(FG3);
-        foot.setGravity(Gravity.CENTER);
-        foot.setPadding(0, dp(26), 0, 0);
-        c.addView(foot, new LinearLayout.LayoutParams(MATCH, WRAP));
+        airSet.fill(c);
     }
 
     View lockPreviewView() {
@@ -2137,7 +1933,7 @@ public class MainActivity extends Activity {
         if (lock) addTile(r, tiles, vals, -2, "Aynı", homeThumb(tw, th));
         final boolean sysMode = !lock && wallSource == 0;
         if (sysMode) addTile(r, tiles, vals, -3, "Telefonun", wallBmp != null ? crop(wallBmp, tw, th) : null);
-        for (int k = 0; k < Wallpapers.NAMES.length; k++) addTile(r, tiles, vals, k, Wallpapers.NAMES[k], Wallpapers.make(k, tw, th));
+        for (int k : Wallpapers.ORDER) addTile(r, tiles, vals, k, Wallpapers.NAMES[k], Wallpapers.make(k, tw, th));
         final String file = lock ? "lock.jpg" : "home.jpg";
         addTile(r, tiles, vals, -1, "Galeri", customThumb(file, tw, th));
         markTiles(tiles, vals, lock ? lockWall : sysMode ? sysChoice() : wall);
@@ -2528,6 +2324,10 @@ public class MainActivity extends Activity {
     // ================================================================== AIROS'un kendi uygulamaları
 
     void openInternal(AppItem a, View from) {
+        if ("games".equals(a.internal)) {
+            openFolder(from);
+            return;
+        }
         if ("settings".equals(a.internal) && settingsOpen) return;
         if (appOpen != null || root.getWidth() == 0) return;
         RectF r = null;
@@ -2588,6 +2388,94 @@ public class MainActivity extends Activity {
         pendingUrl = url;
         pendingIncog = incog;
         openInternal(a, iconViews.get(a.key));
+    }
+
+    /** iOS tarzı klasör: tüm oyunlar burada toplanır. */
+    void openFolder(View from) {
+        if (folderOpen) return;
+        folderOpen = true;
+        if (folderLayer == null) {
+            folderLayer = new FrameLayout(this);
+            root.addView(folderLayer, root.indexOfChild(menuLayer), new FrameLayout.LayoutParams(MATCH, MATCH));
+        }
+        folderLayer.removeAllViews();
+        folderLayer.setVisibility(View.VISIBLE);
+        final ColorDrawable dim = new ColorDrawable(0x66000000);
+        dim.setAlpha(0);
+        folderLayer.setBackground(dim);
+        folderLayer.setClickable(true);
+        folderLayer.setOnClickListener(x -> closeFolder(true));
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.CENTER_HORIZONTAL);
+        TextView title = text("Oyunlar", 28, true);
+        title.setTextColor(Color.WHITE);
+        title.setShadowLayer(dp(6), 0, dp(1), 0x66000000);
+        title.setPadding(0, 0, 0, dp(16));
+        col.addView(title);
+        Glass.Panel p = new Glass.Panel(this, dp(34));
+        p.dark = light ? 0 : 0x1A000000;
+        p.setClickable(true);
+        LinearLayout grid = new LinearLayout(this);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        grid.setPadding(dp(10), dp(18), dp(10), dp(8));
+        ArrayList<AppItem> games = new ArrayList<>();
+        for (AppItem a : apps) if (a.cat == 0 && a.internal == null) games.add(a);
+        LinearLayout row = null;
+        for (int k = 0; k < games.size(); k++) {
+            if (k % 4 == 0) {
+                row = hrow();
+                grid.addView(row, new LinearLayout.LayoutParams(MATCH, dp(108)));
+            }
+            AppItem a = games.get(k);
+            LinearLayout ic = makeIcon();
+            bind(ic, a, true);
+            hook(ic, a);
+            row.addView(ic, new LinearLayout.LayoutParams(0, MATCH, 1f));
+        }
+        if (row != null) for (int k = games.size() % 4; k > 0 && k < 4; k++) row.addView(new Space(this), new LinearLayout.LayoutParams(0, 1, 1f));
+        if (games.isEmpty()) {
+            TextView e = text("Henüz oyun yok. Yüklediğin oyunlar burada toplanır.", 15, false);
+            e.setTextColor(light ? 0x99000000 : 0xCCFFFFFF);
+            e.setGravity(Gravity.CENTER);
+            e.setPadding(dp(20), dp(30), dp(20), dp(36));
+            grid.addView(e);
+        }
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
+        sv.addView(grid);
+        p.addView(sv, new FrameLayout.LayoutParams(MATCH, WRAP));
+        int fw = root.getWidth() - dp(40);
+        col.addView(p, new LinearLayout.LayoutParams(fw, WRAP));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.CENTER);
+        folderLayer.addView(col, lp);
+        RectF r = iconRect(from);
+        col.setPivotX(r != null ? r.centerX() - dp(0) : root.getWidth() / 2f);
+        col.setPivotY(r != null ? r.centerY() - (root.getHeight() - dp(420)) / 2f : dp(200));
+        col.setScaleX(0.2f);
+        col.setScaleY(0.2f);
+        col.setAlpha(0f);
+        col.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(380)
+                .setInterpolator(new OvershootInterpolator(0.9f)).setUpdateListener(x -> p.invalidate()).start();
+        fadeDim(dim, 0, 255, 260);
+        homeLayer.animate().scaleX(0.94f).scaleY(0.94f).alpha(0.5f).setDuration(300).start();
+    }
+
+    void closeFolder(boolean animate) {
+        if (!folderOpen) return;
+        folderOpen = false;
+        homeLayer.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(260).start();
+        if (!animate || folderLayer.getChildCount() == 0) {
+            folderLayer.removeAllViews();
+            folderLayer.setVisibility(View.GONE);
+            return;
+        }
+        View col = folderLayer.getChildAt(0);
+        col.animate().scaleX(0.6f).scaleY(0.6f).alpha(0f).setDuration(200).withEndAction(() -> {
+            if (folderOpen) return;
+            folderLayer.removeAllViews();
+            folderLayer.setVisibility(View.GONE);
+        }).start();
     }
 
     void closeInternal() {
@@ -2681,7 +2569,7 @@ public class MainActivity extends Activity {
             JSONArray j = new JSONArray();
             try {
                 JSONObject o = new JSONObject();
-                o.put("t", "AIROS'a hoş geldin\nBu not AIROS'un kendi Notlar uygulamasında. + ile yeni not ekle, nota dokunup düzenle.");
+                o.put("t", "Air OS'a hoş geldin\nBu not Air OS'un kendi Notlar uygulamasında. + ile yeni not ekle, nota dokunup düzenle.");
                 o.put("d", System.currentTimeMillis());
                 j.put(o);
             } catch (Exception ignored) { }
@@ -3070,8 +2958,8 @@ public class MainActivity extends Activity {
             if (r != null && r.activityInfo != null && getPackageName().equals(r.activityInfo.packageName)) return;
         } catch (Exception ignored) { }
         new AlertDialog.Builder(this, light ? android.R.style.Theme_DeviceDefault_Light_Dialog_Alert : android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("AIROS hazır")
-                .setMessage("Ana ekran tuşuna basınca AIROS açılsın mı?")
+                .setTitle("Air OS hazır")
+                .setMessage("Ana ekran tuşuna basınca Air OS açılsın mı?")
                 .setPositiveButton("Varsayılan yap", (d, w) -> openHomeSettings())
                 .setNegativeButton("Sonra", null)
                 .show();
@@ -3211,7 +3099,7 @@ public class MainActivity extends Activity {
         }
 
         boolean blocked() {
-            return settingsOpen || menuOpen || appOpen != null;
+            return settingsOpen || menuOpen || appOpen != null || folderOpen;
         }
 
         @Override
@@ -3243,6 +3131,7 @@ public class MainActivity extends Activity {
                     }
                     return false;
                 }
+                if (dy < 0) return false;
                 openDir = dy > 0 ? -1 : 1;
                 prepareSearch(openDir);
                 begin(e.getY(), dy > 0 ? 1 : -1);

@@ -63,6 +63,24 @@ class Glyph extends View {
         c.drawPath(path, p);
     }
 
+    private void cloud(Canvas c, float dx, float dy) {
+        path.reset();
+        path.addCircle(8 + dx, 13.5f + dy, 4, Path.Direction.CW);
+        path.addCircle(13 + dx, 10.5f + dy, 5.2f, Path.Direction.CW);
+        path.addCircle(17.3f + dx, 13.8f + dy, 3.7f, Path.Direction.CW);
+        r.set(8 + dx, 12 + dy, 17.3f + dx, 17.5f + dy);
+        path.addRect(r, Path.Direction.CW);
+        c.drawPath(path, p);
+    }
+
+    private void moon(Canvas c, float cx, float cy, float rad) {
+        Path a = new Path(), b = new Path();
+        a.addCircle(cx, cy, rad, Path.Direction.CW);
+        b.addCircle(cx + rad * 0.55f, cy - rad * 0.35f, rad * 0.85f, Path.Direction.CW);
+        a.op(b, Path.Op.DIFFERENCE);
+        c.drawPath(a, p);
+    }
+
     private void drawGlyph(Canvas c) {
         switch (name) {
             case "wifi":
@@ -366,6 +384,113 @@ class Glyph extends View {
                 stroke();
                 c.drawCircle(10.5f, 10.5f, 6.5f, p);
                 c.drawLine(15.5f, 15.5f, 20.5f, 20.5f, p);
+                break;
+            case "flash":
+                fill();
+                poly(c, 8, 2.5f, 16, 2.5f, 16, 6, 8, 6);
+                path.reset();
+                path.moveTo(8, 6.5f);
+                path.lineTo(16, 6.5f);
+                path.lineTo(14.5f, 11);
+                path.lineTo(14.5f, 21.5f);
+                path.lineTo(9.5f, 21.5f);
+                path.lineTo(9.5f, 11);
+                path.close();
+                c.drawPath(path, p);
+                break;
+            case "moon":
+                fill();
+                moon(c, 12, 12, 8.5f);
+                break;
+            case "pad":
+                fill();
+                r.set(2.5f, 7, 21.5f, 18);
+                c.drawRoundRect(r, 5.5f, 5.5f, p);
+                p.setColor(bg != 0 ? bg : 0xFF1E4DFF);
+                r.set(6, 11.4f, 10.5f, 13.6f);
+                c.drawRect(r, p);
+                r.set(7.15f, 10.25f, 9.35f, 14.75f);
+                c.drawRect(r, p);
+                c.drawCircle(15.5f, 11.3f, 1.2f, p);
+                c.drawCircle(17.8f, 13.6f, 1.2f, p);
+                p.setColor(color);
+                break;
+            case "arrow":
+                fill();
+                poly(c, 20, 4, 4, 11, 11, 13, 13, 20);
+                path.reset();
+                path.moveTo(20, 4);
+                path.lineTo(4, 11);
+                path.lineTo(11, 13);
+                path.lineTo(13, 20);
+                path.close();
+                c.drawPath(path, p);
+                break;
+            case "wsun":
+                fill();
+                c.drawCircle(12, 12, 5, p);
+                stroke();
+                for (int i = 0; i < 8; i++) {
+                    double a = Math.PI / 4 * i;
+                    c.drawLine((float) (12 + Math.cos(a) * 7.5), (float) (12 + Math.sin(a) * 7.5),
+                            (float) (12 + Math.cos(a) * 10), (float) (12 + Math.sin(a) * 10), p);
+                }
+                break;
+            case "wcloud":
+                fill();
+                cloud(c, 0, 1);
+                break;
+            case "wpart":
+                fill();
+                c.drawCircle(8.5f, 8.5f, 4, p);
+                stroke();
+                for (int i = 0; i < 6; i++) {
+                    double a = Math.PI + Math.PI / 5 * i - 0.3;
+                    c.drawLine((float) (8.5 + Math.cos(a) * 5.6), (float) (8.5 + Math.sin(a) * 5.6),
+                            (float) (8.5 + Math.cos(a) * 7.6), (float) (8.5 + Math.sin(a) * 7.6), p);
+                }
+                fill();
+                cloud(c, 1.5f, 2.5f);
+                break;
+            case "wmoon":
+                fill();
+                moon(c, 9, 8.5f, 5.5f);
+                cloud(c, 1.5f, 2.5f);
+                break;
+            case "wrain":
+                fill();
+                cloud(c, 0, -2);
+                stroke();
+                c.drawLine(8, 18.5f, 7, 21.5f, p);
+                c.drawLine(12, 18.5f, 11, 21.5f, p);
+                c.drawLine(16, 18.5f, 15, 21.5f, p);
+                break;
+            case "wsnow":
+                fill();
+                cloud(c, 0, -2);
+                c.drawCircle(8, 20, 1.3f, p);
+                c.drawCircle(12, 21.5f, 1.3f, p);
+                c.drawCircle(16, 20, 1.3f, p);
+                break;
+            case "wstorm":
+                fill();
+                cloud(c, 0, -2);
+                poly(c, 13, 16.5f, 9.5f, 20, 12, 20, 10.5f, 23.5f, 15, 19, 12.5f, 19);
+                path.reset();
+                path.moveTo(13, 16.5f);
+                path.lineTo(9.5f, 20);
+                path.lineTo(12, 20);
+                path.lineTo(10.5f, 23.5f);
+                path.lineTo(15, 19);
+                path.lineTo(12.5f, 19);
+                path.close();
+                c.drawPath(path, p);
+                break;
+            case "wfog":
+                stroke();
+                c.drawLine(4, 8, 20, 8, p);
+                c.drawLine(3, 12, 21, 12, p);
+                c.drawLine(5, 16, 19, 16, p);
                 break;
             default:
                 fill();
