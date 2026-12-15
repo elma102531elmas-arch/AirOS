@@ -164,7 +164,11 @@ public class MainActivity extends Activity {
         return 5;
     }
 
-    int layoutMode;
+    int layoutMode, wallSource, launchAnim;
+    boolean parallaxOn, realBlur, permPending;
+    LaunchView launchView;
+    View launchFrom;
+    Object colorsListener;
     final ArrayList<Glass.Panel> pagePanels = new ArrayList<>();
 
     int iconStyle, theme;
@@ -199,6 +203,10 @@ public class MainActivity extends Activity {
     final ExecutorService bg = Executors.newSingleThreadExecutor();
     final Handler ui = new Handler(Looper.getMainLooper());
     final Runnable reloadR = this::loadApps;
+    final Runnable wallR = () -> {
+        loadWallpaper();
+        if (iconStyle == Icons.AIROS) loadApps();
+    };
     final Paint wallPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
 
     SharedPreferences sp;
@@ -238,7 +246,7 @@ public class MainActivity extends Activity {
         la = (LauncherApps) getSystemService(Context.LAUNCHER_APPS_SERVICE);
         um = (UserManager) getSystemService(Context.USER_SERVICE);
         readPrefs();
-        parallax = dp(36);
+        parallax = parallaxOn ? dp(36) : 0;
         setupWindow();
         buildUi();
         setContentView(root);
@@ -255,6 +263,17 @@ public class MainActivity extends Activity {
             @Override public void onPackagesUnavailable(String[] p, UserHandle u, boolean r) { reload(); }
         };
         la.registerCallback(cb, ui);
+        applyWallSource();
+        if (Build.VERSION.SDK_INT >= 27) {
+            WallpaperManager.OnColorsChangedListener l = (colors, which) -> {
+                if (wallSource == 0 && (which & WallpaperManager.FLAG_SYSTEM) != 0) {
+                    ui.removeCallbacks(wallR);
+                    ui.postDelayed(wallR, 500);
+                }
+            };
+            colorsListener = l;
+            try { WallpaperManager.getInstance(this).addOnColorsChangedListener(l, ui); } catch (Exception ignored) { }
+        }
         loadApps();
         handleDemo(getIntent());
     }
@@ -303,6 +322,7 @@ public class MainActivity extends Activity {
                 openSettings();
                 if (to != null) ui.postDelayed(() -> {
                     View v = sectionViews.get(to);
+                    if (v == null) for (String key2 : sectionViews.keySet()) if (key2.startsWith(to)) v = sectionViews.get(key2);
                     if (v != null && settingsScroll != null) settingsScroll.smoothScrollTo(0, v.getTop() - dp(8));
                 }, 800);
             } else if (o.equals("nav")) {
@@ -344,6 +364,9 @@ public class MainActivity extends Activity {
         lockBlur = sp.getBoolean("lockBlur", false);
         iconStyle = sp.getInt("iconStyle", 1);
         layoutMode = sp.getInt("layout", 0);
+        wallSource = sp.getInt("wallSrc", 0);
+        launchAnim = sp.getInt("launchAnim", 0);
+        parallaxOn = sp.getBoolean("parallax", false);
         theme = sp.getInt("theme", 0);
         interceptSettings = sp.getBoolean("intSet", true);
         iconPx = dp(iconDp);
@@ -395,8 +418,27 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onStop() {
+        super.onStop();
+        removeLaunchView();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int req, String[] perms, int[] res) {
+        super.onRequestPermissionsResult(req, perms, res);
+        loadWallpaper();
+        refreshSettings();
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
+        removeLaunchView();
+        if (permPending) {
+            permPending = false;
+            loadWallpaper();
+            refreshSettings();
+        }
         if (navPending) {
             navPending = false;
             refreshSettings();
@@ -419,6 +461,9 @@ public class MainActivity extends Activity {
         super.onDestroy();
         ui.removeCallbacksAndMessages(null);
         try { la.unregisterCallback(cb); } catch (Exception ignored) { }
+        if (Build.VERSION.SDK_INT >= 27 && colorsListener != null) {
+            try { WallpaperManager.getInstance(this).removeOnColorsChangedListener((WallpaperManager.OnColorsChangedListener) colorsListener); } catch (Exception ignored) { }
+        }
         bg.shutdown();
     }
 
@@ -459,6 +504,11 @@ public class MainActivity extends Activity {
         toast("Resim hazırlanıyor…");
         bg.execute(() -> {
             try {
+                if (!lock && wallSource == 0) {
+                    Bitmap sys = crop(readImage(uri, sw, sh), sw, sh);
+                    ui.post(() -> setSystemWall(sys, -1));
+                    return;
+                }
                 Bitmap out = crop(readImage(uri, tw, sh), tw, sh);
                 FileOutputStream fo = new FileOutputStream(new File(getFilesDir(), lock ? "lock.jpg" : "home.jpg"));
                 out.compress(Bitmap.CompressFormat.JPEG, 92, fo);
@@ -600,9 +650,130 @@ public class MainActivity extends Activity {
 
     // ================================================================== duvar kâğıdı & cam
 
+    void applyWallSource() {
+        Window win = getWindow();
+        if (wallSource == 0) {
+            win.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER);
+            win.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        } else {
+            win.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER);
+            win.setBackgroundDrawable(new ColorDrawable(Color.BLACK));
+        }
+        if (root != null) root.invalidate();
+    }
+
+    /** Telefonun duvar kâğıdı: cam bulanıklığı için resmi elde etmeye çalışır. */
+    void loadSystemWallpaper(final int w, final int h) {
+        bg.execute(() -> {
+            WallpaperManager wm = WallpaperManager.getInstance(this);
+            Bitmap src = null;
+            boolean real = false;
+            try {
+                if (Build.VERSION.SDK_INT >= 24 && wm.getWallpaperId(WallpaperManager.FLAG_SYSTEM) == sp.getInt("ownWallId", -99)) {
+                    src = decodeScaled(new File(getFilesDir(), "home_sys.jpg"), w, h);
+                    real = src != null;
+                }
+            } catch (Exception ignored) { }
+            if (src == null) {
+                try {
+                    Drawable d = wm.getDrawable();
+                    if (d != null) {
+                        int iw = Math.max(1, d.getIntrinsicWidth()), ih = Math.max(1, d.getIntrinsicHeight());
+                        float sc = Math.min(1f, (h * 1.2f) / ih);
+                        Bitmap full = Bitmap.createBitmap(Math.max(1, (int) (iw * sc)), Math.max(1, (int) (ih * sc)), Bitmap.Config.ARGB_8888);
+                        Canvas c = new Canvas(full);
+                        d.setBounds(0, 0, full.getWidth(), full.getHeight());
+                        d.draw(c);
+                        src = full;
+                        real = true;
+                    }
+                } catch (Throwable ignored) { }
+            }
+            Bitmap out;
+            if (src != null) {
+                float s = h / (float) src.getHeight();
+                int sw = Math.max(w, Math.round(src.getWidth() * s));
+                out = crop(src, sw, h);
+            } else {
+                int[] k = {0xFF3A4A6B, 0xFF6FA2FF, 0xFFF59BC6, 0xFF9C8CFF};
+                if (Build.VERSION.SDK_INT >= 27) {
+                    try {
+                        android.app.WallpaperColors wc = wm.getWallpaperColors(WallpaperManager.FLAG_SYSTEM);
+                        if (wc != null) {
+                            int p = wc.getPrimaryColor().toArgb();
+                            int s2 = wc.getSecondaryColor() != null ? wc.getSecondaryColor().toArgb() : p;
+                            int t3 = wc.getTertiaryColor() != null ? wc.getTertiaryColor().toArgb() : s2;
+                            k = new int[]{p, s2, t3, p};
+                        }
+                    } catch (Throwable ignored) { }
+                }
+                out = Wallpapers.makeColors(k, w, h);
+            }
+            final Bitmap fo = out;
+            final boolean fr = real;
+            ui.post(() -> {
+                wallBmp = fo;
+                realBlur = fr;
+                rebuildBlur();
+                onPagerScroll(pager.getScrollX() / (float) Math.max(1, pager.getWidth()));
+                root.invalidate();
+                invalidateGlass();
+            });
+        });
+    }
+
+    void setSystemWall(final Bitmap b, final int choice) {
+        toast("Duvar kâğıdı ayarlanıyor…");
+        bg.execute(() -> {
+            try {
+                WallpaperManager wm = WallpaperManager.getInstance(this);
+                wm.setBitmap(b, null, true, WallpaperManager.FLAG_SYSTEM);
+                FileOutputStream fo = new FileOutputStream(new File(getFilesDir(), "home_sys.jpg"));
+                b.compress(Bitmap.CompressFormat.JPEG, 92, fo);
+                fo.close();
+                int id = Build.VERSION.SDK_INT >= 24 ? wm.getWallpaperId(WallpaperManager.FLAG_SYSTEM) : -1;
+                sp.edit().putInt("ownWallId", id).putInt("sysChoice", choice).apply();
+                ui.post(() -> {
+                    loadWallpaper();
+                    if (iconStyle == Icons.AIROS) loadApps();
+                    refreshSettings();
+                    toast("Telefonun duvar kâğıdı değişti ✓");
+                });
+            } catch (Exception e) {
+                ui.post(() -> toast("Duvar kâğıdı ayarlanamadı"));
+            }
+        });
+    }
+
+    int sysChoice() {
+        try {
+            if (Build.VERSION.SDK_INT >= 24 && WallpaperManager.getInstance(this).getWallpaperId(WallpaperManager.FLAG_SYSTEM) == sp.getInt("ownWallId", -99))
+                return sp.getInt("sysChoice", -3);
+        } catch (Exception ignored) { }
+        return -3;
+    }
+
+    void askWallPerm() {
+        permPending = true;
+        if (Build.VERSION.SDK_INT >= 33) {
+            try {
+                startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + getPackageName())));
+            } catch (Exception e) {
+                safeStart(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+            }
+            toast("AIROS için izni aç, sonra geri dön");
+        } else {
+            requestPermissions(new String[]{android.Manifest.permission.READ_EXTERNAL_STORAGE}, 7);
+        }
+    }
+
     void loadWallpaper() {
         int w = root.getWidth(), h = root.getHeight();
         if (w == 0 || h == 0) return;
+        if (wallSource == 0) {
+            loadSystemWallpaper(w, h);
+            return;
+        }
         int ww = w + parallax;
         Bitmap b = null;
         if (wall == -1) {
@@ -635,8 +806,19 @@ public class MainActivity extends Activity {
 
     void onPagerScroll(float pos) {
         int n = pager.getChildCount();
-        float frac = n > 1 ? pos / (n - 1) : 0f;
-        wallOff = -parallax * Math.max(0f, Math.min(1f, frac));
+        float frac = Math.max(0f, Math.min(1f, n > 1 ? pos / (n - 1) : 0f));
+        if (wallSource == 0) {
+            float f = parallaxOn ? frac : 0.5f;
+            int extra = wallBmp != null ? Math.max(0, wallBmp.getWidth() - root.getWidth()) : 0;
+            wallOff = -extra * f;
+            try {
+                WallpaperManager wm = WallpaperManager.getInstance(this);
+                wm.setWallpaperOffsetSteps(n > 1 ? 1f / (n - 1) : 1f, 1f);
+                if (root.getWindowToken() != null) wm.setWallpaperOffsets(root.getWindowToken(), f, 0.5f);
+            } catch (Exception ignored) { }
+        } else {
+            wallOff = -parallax * frac;
+        }
         Glass.offX = wallOff;
         root.invalidate();
         invalidateGlass();
@@ -705,7 +887,8 @@ public class MainActivity extends Activity {
         int src = lockWall == -2 ? wall : lockWall;
         String file = lockWall == -2 ? "home.jpg" : "lock.jpg";
         Bitmap base = null;
-        if (src < 0) {
+        if (lockWall == -2 && wallSource == 0 && wallBmp != null) base = crop(wallBmp, w, h);
+        else if (src < 0) {
             Bitmap raw = decodeScaled(new File(getFilesDir(), file), w, h);
             if (raw != null) base = crop(raw, w, h);
         }
@@ -845,7 +1028,7 @@ public class MainActivity extends Activity {
     }
 
     int[] accentPair() {
-        if (wall >= 0 && wall < Wallpapers.C.length) return new int[]{Wallpapers.C[wall][1], Wallpapers.C[wall][2]};
+        if (wallSource == 1 && wall >= 0 && wall < Wallpapers.C.length) return new int[]{Wallpapers.C[wall][1], Wallpapers.C[wall][2]};
         if (wallBmp != null) {
             Bitmap one = Bitmap.createScaledBitmap(wallBmp, 1, 1, true);
             float[] hsv = new float[3];
@@ -1132,15 +1315,134 @@ public class MainActivity extends Activity {
             openInternal(a, v);
             return;
         }
+        RectF ir = launchAnim == 0 ? iconRect(v) : null;
+        if (ir != null && a.bmp != null) {
+            launchWithLogo(a, v, ir);
+            return;
+        }
+        if (!startApp(a, v, false)) return;
+        afterLaunch(a);
+    }
+
+    RectF iconRect(View from) {
+        if (from == null || !from.isAttachedToWindow()) return null;
+        View iv = from instanceof LinearLayout && ((LinearLayout) from).getChildCount() > 0 ? ((LinearLayout) from).getChildAt(0) : from;
+        if (!(iv instanceof ImageView)) return null;
+        int[] al = new int[2], rl = new int[2];
+        iv.getLocationInWindow(al);
+        root.getLocationInWindow(rl);
+        float x = al[0] - rl[0], y = al[1] - rl[1];
+        return new RectF(x, y, x + iv.getWidth() * from.getScaleX(), y + iv.getHeight() * from.getScaleY());
+    }
+
+    boolean startApp(AppItem a, View v, boolean fade) {
         try {
             Rect r = new Rect();
             v.getGlobalVisibleRect(r);
-            Bundle o = ActivityOptions.makeScaleUpAnimation(v, 0, 0, v.getWidth(), v.getHeight()).toBundle();
+            Bundle o = fade
+                    ? ActivityOptions.makeCustomAnimation(this, android.R.anim.fade_in, android.R.anim.fade_out).toBundle()
+                    : ActivityOptions.makeScaleUpAnimation(v, 0, 0, v.getWidth(), v.getHeight()).toBundle();
             la.startMainActivity(a.cn, a.user, r, o);
+            return true;
         } catch (Exception e) {
             toast("Açılamadı");
-            return;
+            removeLaunchView();
+            return false;
         }
+    }
+
+    /** Simge büyüyüp ekranı kaplar, ortada uygulamanın logosu durur, uygulama üstüne açılır. */
+    void launchWithLogo(final AppItem a, final View v, RectF r) {
+        removeLaunchView();
+        final LaunchView lv = new LaunchView(this);
+        lv.from.set(r);
+        lv.icon = a.bmp;
+        lv.color = iconColor(a.bmp);
+        root.addView(lv, new FrameLayout.LayoutParams(MATCH, MATCH));
+        launchView = lv;
+        launchFrom = v;
+        v.setAlpha(0f);
+        v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+        ValueAnimator va = ValueAnimator.ofFloat(0f, 1f);
+        va.setDuration(360);
+        va.setInterpolator(new PathInterpolator(0.25f, 0.9f, 0.3f, 1f));
+        va.addUpdateListener(x -> {
+            lv.t = (float) x.getAnimatedValue();
+            lv.invalidate();
+        });
+        va.start();
+        ui.postDelayed(() -> {
+            if (launchView != lv) return;
+            if (startApp(a, v, true)) afterLaunch(a);
+        }, 260);
+    }
+
+    void removeLaunchView() {
+        if (launchView != null) {
+            root.removeView(launchView);
+            launchView = null;
+        }
+        if (launchFrom != null) {
+            launchFrom.setAlpha(1f);
+            launchFrom = null;
+        }
+    }
+
+    int iconColor(Bitmap b) {
+        Bitmap s = Bitmap.createScaledBitmap(b, 12, 12, true);
+        long rr = 0, gg = 0, bb = 0, n = 0;
+        for (int y = 0; y < 12; y++)
+            for (int x = 0; x < 12; x++) {
+                int px = s.getPixel(x, y);
+                if ((px >>> 24) < 200) continue;
+                rr += (px >> 16) & 255;
+                gg += (px >> 8) & 255;
+                bb += px & 255;
+                n++;
+            }
+        if (n == 0) return light ? 0xFFF2F2F7 : 0xFF1C1C1E;
+        int c = Color.rgb((int) (rr / n), (int) (gg / n), (int) (bb / n));
+        float mix = light ? 0.45f : 0.0f;
+        int tgt = light ? Color.WHITE : Color.BLACK;
+        if (!light) mix = 0.35f;
+        int r2 = (int) (Color.red(c) * (1 - mix) + Color.red(tgt) * mix);
+        int g2 = (int) (Color.green(c) * (1 - mix) + Color.green(tgt) * mix);
+        int b2 = (int) (Color.blue(c) * (1 - mix) + Color.blue(tgt) * mix);
+        return Color.rgb(r2, g2, b2);
+    }
+
+    class LaunchView extends View {
+        final RectF from = new RectF(), cur = new RectF(), ib = new RectF();
+        final Paint bp = new Paint(Paint.ANTI_ALIAS_FLAG), ip = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        Bitmap icon;
+        int color;
+        float t;
+
+        LaunchView(Context c) {
+            super(c);
+            setClickable(true);
+        }
+
+        float lerp(float a, float b, float f) {
+            return a + (b - a) * f;
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            float w = getWidth(), h = getHeight();
+            cur.set(lerp(from.left, 0, t), lerp(from.top, 0, t), lerp(from.right, w, t), lerp(from.bottom, h, t));
+            float rad = lerp(from.width() * 0.24f, dp(38), t);
+            bp.setColor(color);
+            bp.setAlpha((int) (255 * Math.min(1f, 0.25f + t * 2f)));
+            c.drawRoundRect(cur, rad, rad, bp);
+            float is = lerp(from.width(), dp(120), t);
+            float cx = cur.centerX(), cy = cur.centerY();
+            ib.set(cx - is / 2f, cy - is / 2f, cx + is / 2f, cy + is / 2f);
+            if (icon != null) c.drawBitmap(icon, null, ib, ip);
+        }
+    }
+
+    void afterLaunch(AppItem a) {
         launched = true;
         sp.edit().putInt("c_" + a.key, cnt(a) + 1).apply();
         if (sProg > 0f) {
@@ -1602,6 +1904,11 @@ public class MainActivity extends Activity {
             refreshSettings();
         })));
         dividerI(sg);
+        sg.addView(iconRowView("apps", 0xFF5856D6, "Açılış", seg(new String[]{"Logo", "Sistem"}, launchAnim, k -> {
+            launchAnim = k;
+            sp.edit().putInt("launchAnim", k).apply();
+        })));
+        dividerI(sg);
         sg.addView(iconRowView("gear", 0xFF007AFF, "Ayarlar simgesi AIROS'u açsın", sw(interceptSettings, on -> {
             interceptSettings = on;
             sp.edit().putBoolean("intSet", on).apply();
@@ -1611,7 +1918,30 @@ public class MainActivity extends Activity {
         // --- duvar kâğıdı
         section(c, "DUVAR KÂĞIDI");
         LinearLayout g = group(c);
+        g.addView(row("Kaynak", seg(new String[]{"Telefonun", "AIROS"}, wallSource, k -> {
+            wallSource = k;
+            sp.edit().putInt("wallSrc", k).apply();
+            applyWallSource();
+            loadWallpaper();
+            if (iconStyle == Icons.AIROS) ui.postDelayed(this::loadApps, 600);
+            refreshSettings();
+        })));
+        g.addView(note(wallSource == 0
+                ? "Telefonun kendi duvar kâğıdı kullanılır, her yerde aynı kalır. Aşağıdan seçtiğin resim telefonun duvar kâğıdı olur."
+                : "AIROS kendi duvar kâğıdını çizer, telefonun duvar kâğıdı değişmez."));
         g.addView(wallStrip(false));
+        divider(g);
+        g.addView(row("Kayan duvar kâğıdı", sw(parallaxOn, on -> {
+            parallaxOn = on;
+            sp.edit().putBoolean("parallax", on).apply();
+            parallax = on ? dp(36) : 0;
+            loadWallpaper();
+        })));
+        if (wallSource == 0 && !realBlur) {
+            divider(g);
+            g.addView(linkRow("Gerçek cam bulanıklığı", "İzin ver", this::askWallPerm));
+            g.addView(note("Şu an cam efekti duvar kâğıdının renkleriyle yapılıyor. İzin verirsen gerçek resim bulanıklaşır. AIROS'tan seçtiğin duvar kâğıtları için izin gerekmez."));
+        }
 
         // --- kilit ekranı
         section(c, "KİLİT EKRANI");
@@ -1750,7 +2080,7 @@ public class MainActivity extends Activity {
         divider(g);
         g.addView(linkRow("Android ayarları", "", () -> safeStart(new Intent(Settings.ACTION_SETTINGS))));
 
-        TextView foot = text("AIROS 3.1 · Straypex", 13, false);
+        TextView foot = text("AIROS 3.2 · Straypex", 13, false);
         foot.setTextColor(FG3);
         foot.setGravity(Gravity.CENTER);
         foot.setPadding(0, dp(26), 0, 0);
@@ -1805,13 +2135,25 @@ public class MainActivity extends Activity {
         final ArrayList<Integer> vals = new ArrayList<>();
         int tw = dp(62), th = dp(110);
         if (lock) addTile(r, tiles, vals, -2, "Aynı", homeThumb(tw, th));
+        final boolean sysMode = !lock && wallSource == 0;
+        if (sysMode) addTile(r, tiles, vals, -3, "Telefonun", wallBmp != null ? crop(wallBmp, tw, th) : null);
         for (int k = 0; k < Wallpapers.NAMES.length; k++) addTile(r, tiles, vals, k, Wallpapers.NAMES[k], Wallpapers.make(k, tw, th));
         final String file = lock ? "lock.jpg" : "home.jpg";
         addTile(r, tiles, vals, -1, "Galeri", customThumb(file, tw, th));
-        markTiles(tiles, vals, lock ? lockWall : wall);
+        markTiles(tiles, vals, lock ? lockWall : sysMode ? sysChoice() : wall);
         for (int k = 0; k < tiles.size(); k++) {
             final int val = vals.get(k);
             tiles.get(k).setOnClickListener(x -> {
+                if (sysMode) {
+                    if (val == -3) return;
+                    if (val == -1) {
+                        pickImage(REQ_HOME);
+                        return;
+                    }
+                    markTiles(tiles, vals, val);
+                    setSystemWall(Wallpapers.make(val, root.getWidth(), root.getHeight()), val);
+                    return;
+                }
                 int cur = lock ? lockWall : wall;
                 if (val == -1 && (cur == -1 || !new File(getFilesDir(), file).exists())) {
                     pickImage(lock ? REQ_LOCK : REQ_HOME);
@@ -1834,6 +2176,7 @@ public class MainActivity extends Activity {
     }
 
     Bitmap homeThumb(int w, int h) {
+        if (wallSource == 0 && wallBmp != null) return crop(wallBmp, w, h);
         Bitmap b = wall == -1 ? customThumb("home.jpg", w, h) : null;
         return b != null ? b : Wallpapers.make(Math.max(0, wall), w, h);
     }
@@ -2846,6 +3189,7 @@ public class MainActivity extends Activity {
 
         @Override
         protected void onDraw(Canvas c) {
+            if (wallSource == 0) return;
             if (wallBmp != null) c.drawBitmap(wallBmp, wallOff, 0, wallPaint);
             else c.drawColor(Color.BLACK);
         }

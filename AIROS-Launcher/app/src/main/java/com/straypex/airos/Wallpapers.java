@@ -25,9 +25,13 @@ final class Wallpapers {
 
     static Bitmap make(int i, int w, int h) {
         if (i < 0 || i >= C.length) i = 0;
+        return makeColors(C[i], w, h);
+    }
+
+    /** k = {zemin, renk1, renk2, renk3} */
+    static Bitmap makeColors(int[] k, int w, int h) {
         w = Math.max(1, w);
         h = Math.max(1, h);
-        int[] k = C[i];
         Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(b);
         c.drawColor(k[0]);
