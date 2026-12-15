@@ -14,9 +14,22 @@ android {
         versionName "1.0"
     }
 
+    signingConfigs {
+        airos {
+            storeFile file('airos.keystore')
+            storePassword 'airos123'
+            keyAlias 'airos'
+            keyPassword 'airos123'
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig signingConfigs.airos
+        }
         release {
             minifyEnabled false
+            signingConfig signingConfigs.airos
         }
     }
 
