@@ -43,7 +43,7 @@ class Glyph extends View {
         p.setStrokeWidth(2f);
         p.setStrokeCap(Paint.Cap.ROUND);
         p.setStrokeJoin(Paint.Join.ROUND);
-        draw(c);
+        drawGlyph(c);
         c.restore();
     }
 
@@ -63,7 +63,7 @@ class Glyph extends View {
         c.drawPath(path, p);
     }
 
-    private void draw(Canvas c) {
+    private void drawGlyph(Canvas c) {
         switch (name) {
             case "wifi":
                 stroke();
