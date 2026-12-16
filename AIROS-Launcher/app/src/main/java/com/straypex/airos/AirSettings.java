@@ -250,6 +250,15 @@ class AirSettings {
                 () -> m.safeStart(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))));
         m.dividerI(g);
         g.addView(m.iconRowView("theme", 0xFF1C1C1E, "Görünüm", m.seg(new String[]{"Koyu", "Açık"}, m.theme == 1 ? 0 : 1, k -> setTheme(k == 0 ? 1 : 0))));
+
+        m.section(c, "SİSTEM");
+        g = m.group(c);
+        g.addView(m.iconRow("info", 0xFF007AFF, "Air OS uygulama bilgisi", "İzinler",
+                () -> m.safeStart(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + m.getPackageName())))));
+        m.dividerI(g);
+        g.addView(m.iconRow("gear", 0xFF8E8E93, "Android Ayarları", "", () -> m.safeStart(new Intent(Settings.ACTION_SETTINGS))));
+        m.dividerI(g);
+        g.addView(m.iconRow("home", 0xFFFF9500, "Ana ekran uygulaması", "Air OS'tan çık", () -> m.sys(Settings.ACTION_HOME_SETTINGS)));
     }
 
     void setTheme(int t) {

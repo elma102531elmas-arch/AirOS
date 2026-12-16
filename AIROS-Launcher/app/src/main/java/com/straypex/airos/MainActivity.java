@@ -1754,6 +1754,9 @@ public class MainActivity extends Activity {
             putList("dock", dockL);
             buildHome();
         });
+        if (a.internal == null && "com.android.settings".equals(a.pkg)) {
+            menuItem(col, "Android Ayarları", FG, () -> safeStart(new Intent(Settings.ACTION_SETTINGS)));
+        }
         if ("web".equals(a.internal) || "notes".equals(a.internal)) {
             menuItem(col, "Bölünmüş ekran", FG, () -> openSplit());
         }
