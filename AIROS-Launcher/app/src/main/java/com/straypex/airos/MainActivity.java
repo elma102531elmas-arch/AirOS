@@ -166,6 +166,7 @@ public class MainActivity extends Activity {
 
     int layoutMode, wallSource, launchAnim;
     Widgets widgets;
+    Panels panels;
     AirSettings airSet;
     FrameLayout folderLayer;
     boolean folderOpen, splashShown;
@@ -382,6 +383,13 @@ public class MainActivity extends Activity {
                     if (v == null) for (String key2 : sectionViews.keySet()) if (key2.startsWith(to)) v = sectionViews.get(key2);
                     if (v != null && settingsScroll != null) settingsScroll.smoothScrollTo(0, v.getTop() - dp(8));
                 }, 800);
+            } else if (o.equals("cc") || o.equals("notif")) {
+                panels.prepare(o.equals("cc") ? Panels.CC : Panels.NOTIF);
+                panels.animateTo(1f, 0f);
+            } else if (o.equals("split")) {
+                AppItem ss = null;
+                for (AppItem x : apps) if (x.pkg.contains("calendar")) ss = x;
+                if (ss != null) splitScreen(ss, iconViews.get(ss.key));
             } else if (o.equals("nav")) {
                 openNavSettings(1);
             } else if (o.equals("syssettings")) {
@@ -409,7 +417,7 @@ public class MainActivity extends Activity {
         hidden = new ArrayList<>();
         cols = 4;
         rows = 6;
-        iconDp = 60;
+        iconDp = 66;
         sortMode = sp.getInt("sort", 0);
         blurLvl = 10;
         glassLvl = 40;
@@ -478,6 +486,7 @@ public class MainActivity extends Activity {
     protected void onStop() {
         super.onStop();
         removeLaunchView();
+        if (panels != null && panels.isOpen()) panels.closeNow();
     }
 
     @Override
@@ -535,6 +544,7 @@ public class MainActivity extends Activity {
         hideKb();
         if (menuOpen) dismissMenu();
         if (folderOpen) closeFolder(false);
+        if (panels.isOpen()) panels.closeNow();
         if (appOpen != null) closeInternal();
         else if (settingsOpen) closeSettings();
         else if (sProg > 0f) animateSearch(0f, 0f);
@@ -546,6 +556,7 @@ public class MainActivity extends Activity {
     @Override
     public void onBackPressed() {
         if (menuOpen) dismissMenu();
+        else if (panels.isOpen()) panels.close();
         else if (folderOpen) closeFolder(true);
         else if (settingsOpen && airSet.pop()) { }
         else if (appOpen != null) {
@@ -645,6 +656,8 @@ public class MainActivity extends Activity {
         glassList.add(dots);
         glassList.add(dock);
         root.addView(homeLayer, new FrameLayout.LayoutParams(MATCH, MATCH));
+        panels = new Panels(this);
+        root.addView(panels.layer, new FrameLayout.LayoutParams(MATCH, MATCH));
 
         buildSearch();
 
@@ -1049,7 +1062,10 @@ public class MainActivity extends Activity {
                 a.key = "airos:" + ow[0];
                 a.pkg = "airos." + ow[0];
                 a.user = meUser;
-                a.bmp = Icons.internal(ow[0], size, st, ac[0], ac[1]);
+                if (ow[0].equals("web")) {
+                    Bitmap wb = BitmapFactory.decodeResource(getResources(), R.drawable.air_web_icon);
+                    a.bmp = wb != null ? Icons.fromBitmap(wb, size) : Icons.internal(ow[0], size, st, ac[0], ac[1]);
+                } else a.bmp = Icons.internal(ow[0], size, st, ac[0], ac[1]);
                 a.cat = categorize(null, a.pkg, a.label);
                 list.add(a);
             }
@@ -1741,6 +1757,7 @@ public class MainActivity extends Activity {
             buildHome();
         });
         if (a.internal == null) {
+            menuItem(col, "Bölünmüş ekran", FG, () -> splitScreen(a, anchor));
             menuItem(col, "Uygulama bilgisi", FG, () -> {
                 try { la.startAppDetailsActivity(a.cn, a.user, null, null); } catch (Exception e) { toast("Açılamadı"); }
             });
@@ -1773,8 +1790,8 @@ public class MainActivity extends Activity {
         menu.setAlpha(0f);
         menuLayer.setVisibility(View.VISIBLE);
         final Glass.Panel mm = menu;
-        mm.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(360)
-                .setInterpolator(new OvershootInterpolator(1.2f))
+        mm.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(460)
+                .setInterpolator(new Spring(0.66, 13))
                 .setUpdateListener(x -> mm.invalidate()).start();
         fadeDim(menuDim, 0, 255, 220);
         anchor.animate().scaleX(1.12f).scaleY(1.12f).setDuration(260).setInterpolator(new OvershootInterpolator(2f)).start();
@@ -2390,6 +2407,29 @@ public class MainActivity extends Activity {
         openInternal(a, iconViews.get(a.key));
     }
 
+    /** Air OS bölünmüş ekran: uygulamayı açar, sonra ekranı ikiye böler. Alttaki uygulamayı seçersin. */
+    void splitScreen(AppItem a, View v) {
+        if (AirAccess.inst == null) {
+            askAccess();
+            return;
+        }
+        if (!startApp(a, v, false)) return;
+        afterLaunch(a);
+        ui.postDelayed(() -> {
+            if (!AirAccess.act(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN))
+                toast("Bu uygulama bölünmüş ekranı desteklemiyor");
+        }, 900);
+    }
+
+    void askAccess() {
+        new AlertDialog.Builder(this, dialogTheme())
+                .setTitle("Air OS izni")
+                .setMessage("Bölünmüş ekran ve kilit tuşu için Erişilebilirlik'te \"Air OS\"u bir kere açman gerekiyor.")
+                .setPositiveButton("Aç", (d, w) -> safeStart(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)))
+                .setNegativeButton("İptal", null)
+                .show();
+    }
+
     /** iOS tarzı klasör: tüm oyunlar burada toplanır. */
     void openFolder(View from) {
         if (folderOpen) return;
@@ -2456,8 +2496,8 @@ public class MainActivity extends Activity {
         col.setScaleX(0.2f);
         col.setScaleY(0.2f);
         col.setAlpha(0f);
-        col.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(380)
-                .setInterpolator(new OvershootInterpolator(0.9f)).setUpdateListener(x -> p.invalidate()).start();
+        col.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(520)
+                .setInterpolator(new Spring(0.7, 11)).setUpdateListener(x -> p.invalidate()).start();
         fadeDim(dim, 0, 255, 260);
         homeLayer.animate().scaleX(0.94f).scaleY(0.94f).alpha(0.5f).setDuration(300).start();
     }
@@ -2521,7 +2561,7 @@ public class MainActivity extends Activity {
         final float rad1 = dp(34);
         ValueAnimator va = ValueAnimator.ofFloat(open ? 0f : 1f, open ? 1f : 0f);
         va.setDuration(open ? 460 : 380);
-        va.setInterpolator(open ? new PathInterpolator(0.2f, 0.9f, 0.2f, 1f) : new PathInterpolator(0.3f, 0f, 0.15f, 1f));
+        va.setInterpolator(open ? new Spring(0.84, 10.5) : new PathInterpolator(0.3f, 0f, 0.15f, 1f));
         va.addUpdateListener(x -> {
             float f = (float) x.getAnimatedValue();
             pnl.setScaleX(sx0 + (1f - sx0) * f);
@@ -3124,13 +3164,18 @@ public class MainActivity extends Activity {
             if (anim != null && anim.isRunning()) return false;
             float dy = e.getY() - y0, dx = e.getX() - x0;
             if (Math.abs(dy) < slop * 1.5f || Math.abs(dy) < Math.abs(dx) * 1.3f) return false;
+            if (panels.isOpen()) {
+                if (dy < 0 && panels.canCloseFrom(y0)) {
+                    beginPull(e.getY());
+                    return true;
+                }
+                return false;
+            }
             if (sProg < 0.01f) {
-                if (dy > 0 && y0 < insT + dp(36)) {
-                    if (!notif) {
-                        notif = true;
-                        expandNotifications();
-                    }
-                    return false;
+                if (dy > 0 && y0 < insT + dp(72)) {
+                    panels.prepare(x0 < getWidth() / 2f ? Panels.NOTIF : Panels.CC);
+                    beginPull(e.getY());
+                    return true;
                 }
                 if (dy < 0) return false;
                 openDir = dy > 0 ? -1 : 1;
@@ -3152,7 +3197,21 @@ public class MainActivity extends Activity {
             return false;
         }
 
+        int kind;
+
+        void beginPull(float y) {
+            kind = 1;
+            drag = true;
+            dragY0 = y;
+            dragP0 = panels.prog;
+            dragSign = 1;
+            if (panels.anim != null) panels.anim.cancel();
+            hideKb();
+            panels.set(panels.prog);
+        }
+
         void begin(float y, int sign) {
+            kind = 0;
             drag = true;
             dragY0 = y;
             dragP0 = sProg;
@@ -3176,6 +3235,11 @@ public class MainActivity extends Activity {
                         if (!blocked()) check(e);
                         return true;
                     }
+                    if (kind == 1) {
+                        float pp = dragP0 + (e.getY() - dragY0) / dp(320);
+                        panels.set(Math.max(0f, Math.min(1f, pp)));
+                        return true;
+                    }
                     float p = dragP0 + dragSign * (e.getY() - dragY0) / dp(260);
                     setSearch(Math.max(0f, Math.min(1f, p)));
                     return true;
@@ -3188,6 +3252,13 @@ public class MainActivity extends Activity {
                             v = vt.getYVelocity();
                         }
                         drag = false;
+                        if (kind == 1) {
+                            float tg;
+                            if (Math.abs(v) > fling) tg = v > 0 ? 1f : 0f;
+                            else tg = panels.prog > (dragP0 < 0.5f ? 0.28f : 0.72f) ? 1f : 0f;
+                            panels.animateTo(tg, v);
+                            return true;
+                        }
                         float proj = dragSign * v;
                         float target;
                         if (Math.abs(v) > fling) target = proj > 0 ? 1f : 0f;

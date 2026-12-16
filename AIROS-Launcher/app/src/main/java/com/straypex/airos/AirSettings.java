@@ -243,6 +243,12 @@ class AirSettings {
         m.dividerI(g);
         g.addView(m.iconRow("nav", 0xFF8E8E93, "Gezinme", "", () -> push("nav")));
         m.dividerI(g);
+        g.addView(m.iconRow("bell", 0xFFFF3B30, "Bildirim erişimi", AirNotifService.enabled(m) ? "Açık" : "Kapalı",
+                () -> m.safeStart(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"))));
+        m.dividerI(g);
+        g.addView(m.iconRow("split", 0xFF5856D6, "Bölünmüş ekran izni", AirAccess.inst != null ? "Açık" : "Kapalı",
+                () -> m.safeStart(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))));
+        m.dividerI(g);
         g.addView(m.iconRowView("theme", 0xFF1C1C1E, "Görünüm", m.seg(new String[]{"Koyu", "Açık"}, m.theme == 1 ? 0 : 1, k -> setTheme(k == 0 ? 1 : 0))));
     }
 

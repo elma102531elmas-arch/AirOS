@@ -492,6 +492,90 @@ class Glyph extends View {
                 c.drawLine(3, 12, 21, 12, p);
                 c.drawLine(5, 16, 19, 16, p);
                 break;
+            case "play":
+                fill();
+                path.reset();
+                path.moveTo(7, 4.5f);
+                path.lineTo(20, 12);
+                path.lineTo(7, 19.5f);
+                path.close();
+                c.drawPath(path, p);
+                break;
+            case "pause":
+                fill();
+                r.set(6, 4.5f, 10, 19.5f);
+                c.drawRoundRect(r, 1.2f, 1.2f, p);
+                r.set(14, 4.5f, 18, 19.5f);
+                c.drawRoundRect(r, 1.2f, 1.2f, p);
+                break;
+            case "next":
+                fill();
+                path.reset();
+                path.moveTo(3, 6);
+                path.lineTo(12, 12);
+                path.lineTo(3, 18);
+                path.close();
+                path.moveTo(12, 6);
+                path.lineTo(21, 12);
+                path.lineTo(12, 18);
+                path.close();
+                c.drawPath(path, p);
+                break;
+            case "prev":
+                fill();
+                path.reset();
+                path.moveTo(21, 6);
+                path.lineTo(12, 12);
+                path.lineTo(21, 18);
+                path.close();
+                path.moveTo(12, 6);
+                path.lineTo(3, 12);
+                path.lineTo(12, 18);
+                path.close();
+                c.drawPath(path, p);
+                break;
+            case "split":
+                stroke();
+                r.set(4, 3, 20, 10.5f);
+                c.drawRoundRect(r, 2, 2, p);
+                r.set(4, 13.5f, 20, 21);
+                c.drawRoundRect(r, 2, 2, p);
+                break;
+            case "camera":
+                fill();
+                r.set(2.5f, 7, 21.5f, 19.5f);
+                c.drawRoundRect(r, 3, 3, p);
+                r.set(8, 4.5f, 16, 8);
+                c.drawRoundRect(r, 1.5f, 1.5f, p);
+                p.setColor(bg != 0 ? bg : 0xFF333333);
+                c.drawCircle(12, 13, 3.6f, p);
+                p.setColor(color);
+                c.drawCircle(12, 13, 2.2f, p);
+                break;
+            case "calc":
+                stroke();
+                r.set(5, 2.5f, 19, 21.5f);
+                c.drawRoundRect(r, 2.5f, 2.5f, p);
+                c.drawLine(8, 7, 16, 7, p);
+                fill();
+                for (int i = 0; i < 3; i++)
+                    for (int j = 0; j < 3; j++) c.drawCircle(8.5f + i * 3.5f, 11.5f + j * 3.3f, 0.95f, p);
+                break;
+            case "note":
+                stroke();
+                r.set(5, 3, 19, 21);
+                c.drawRoundRect(r, 2.5f, 2.5f, p);
+                c.drawLine(8, 8.5f, 16, 8.5f, p);
+                c.drawLine(8, 12.5f, 16, 12.5f, p);
+                c.drawLine(8, 16.5f, 13, 16.5f, p);
+                break;
+            case "rotate":
+                stroke();
+                r.set(6, 2.5f, 18, 21.5f);
+                c.drawRoundRect(r, 2.5f, 2.5f, p);
+                arc(c, 12, 12, 9.5f, 200, 60);
+                arc(c, 12, 12, 9.5f, 20, 60);
+                break;
             default:
                 fill();
                 c.drawCircle(12, 12, 4, p);

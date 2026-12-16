@@ -79,6 +79,17 @@ final class Icons {
         return withShadow(layer, s);
     }
 
+    /** Hazır bir resimden simge (Air Web için). */
+    static Bitmap fromBitmap(Bitmap src, int s) {
+        s = Math.max(8, s);
+        float pad = s * 0.07f, box = s - 2 * pad;
+        Bitmap layer = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(layer);
+        c.drawBitmap(src, null, new RectF(pad, pad, pad + box, pad + box), new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG));
+        mask(c, s, pad, box);
+        return withShadow(layer, s);
+    }
+
     /** AIROS'un kendi uygulamalarının simgeleri. */
     static Bitmap internal(String id, int s, int style, int c1, int c2) {
         s = Math.max(8, s);
