@@ -396,8 +396,10 @@ public class MainActivity extends Activity {
                 if (li != null) safeStart(li);
                 final GameBoost gb = GameBoost.get(this);
                 gb.start(gp);
-                ui.postDelayed(gb::openPanel, 2500);
-                ui.postDelayed(gb::closePanel, 8500);
+                if (!it.getBooleanExtra("nopanel", false)) {
+                    ui.postDelayed(gb::openPanel, 2500);
+                    ui.postDelayed(gb::closePanel, 8500);
+                }
             } else if (o.equals("nav")) {
                 openNavSettings(1);
             } else if (o.equals("syssettings")) {

@@ -28,7 +28,14 @@ sleep 3
 adb shell am start -n $A --es open gm --es gpkg com.google.android.deskclock
 cap 2-oyun-paneli 6
 cap 3-nisangah-fps 6
-adb logcat -d | grep -iE "AirFps|avc.*airos" | tail -40 || true
-adb shell dumpsys SurfaceFlinger --list | grep -i deskclock || true
-for L in $(adb shell dumpsys SurfaceFlinger --list | grep -i deskclock | tr -d '\r' | tr ' ' '_'); do echo "== $L"; adb shell "dumpsys SurfaceFlinger --latency '$(echo $L | tr '_' ' ')'" | head -4; done || true
+adb shell input keyevent KEYCODE_HOME
+sleep 3
+adb logcat -c
+adb shell am start -n $A --es open gm --es gpkg com.android.settings --ez nopanel true
+sleep 4
+for k in 1 2 3 4 5 6; do adb shell input swipe 540 1800 540 500 300; adb shell input swipe 540 500 540 1800 300; done &
+sleep 3
+cap 4-fps-kaydirma 0
+wait
+adb logcat -d | grep -i "AirFps" | tail -25 || true
 ls -la shots

@@ -440,6 +440,7 @@ class GameBoost {
             long now = System.currentTimeMillis();
             String g = active ? game : null;
             fps = g != null && realFpsOk(c) ? measureFps(g) : -1;
+            if (g != null) android.util.Log.i("AirFps", "fps=" + fps + " layer=" + (layers == null || layers.isEmpty() ? "-" : layers.get(layerIdx % layers.size())));
             if (now - lastPing > 2000) {
                 lastPing = now;
                 ping = measurePing();
@@ -484,7 +485,6 @@ class GameBoost {
         String name = layers.get(layerIdx % layers.size());
         List<String> out = exec("dumpsys", "SurfaceFlinger", "--latency", name);
         long now = System.nanoTime();
-        android.util.Log.i("AirFps", "latency " + name + " lines=" + out.size() + (out.size() > 1 ? " l1=" + out.get(1) : out.isEmpty() ? "" : " l0=" + out.get(0)));
         int n = 0, valid = 0;
         for (int i = 1; i < out.size(); i++) {
             String[] parts = out.get(i).trim().split("\\s+");
@@ -498,7 +498,7 @@ class GameBoost {
         }
         if (valid == 0) {
             layerMiss++;
-            if (layerMiss >= 2) {
+            if (layerMiss >= 1) {
                 layerMiss = 0;
                 layerIdx++;
                 if (layerIdx >= layers.size()) layers = null;
@@ -511,15 +511,21 @@ class GameBoost {
 
     static List<String> findLayers(String pkg) {
         List<String> all = exec("dumpsys", "SurfaceFlinger", "--list");
-        android.util.Log.i("AirFps", "list lines=" + all.size() + (all.isEmpty() ? "" : " first=" + all.get(0)));
         ArrayList<String> c = new ArrayList<>();
-        for (String s : all) if (s.contains(pkg) && !s.contains("Permission Denial")) c.add(s.trim());
+        for (String s : all) {
+            s = s.trim();
+            if (!s.contains(pkg) || s.contains("Permission Denial")) continue;
+            if (s.startsWith("ActivityRecord") || s.startsWith("Task") || s.contains("Splash Screen")
+                    || s.contains("InputSink") || s.contains("Background for")) continue;
+            c.add(s);
+        }
         Collections.sort(c, (a, b) -> score(b) - score(a));
         return c;
     }
 
     static int score(String s) {
         int sc = 0;
+        if (s.matches("^[0-9a-f]{5,8} .*")) sc -= 5; // pencere kabı, tampon değil
         if (s.startsWith("SurfaceView")) sc += 6;
         if (s.contains("BLAST")) sc += 3;
         if (s.contains("Background")) sc -= 8;
