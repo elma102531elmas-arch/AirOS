@@ -576,6 +576,29 @@ class Glyph extends View {
                 arc(c, 12, 12, 9.5f, 200, 60);
                 arc(c, 12, 12, 9.5f, 20, 60);
                 break;
+            case "aim":
+                stroke();
+                c.drawCircle(12, 12, 7.5f, p);
+                c.drawLine(12, 1.5f, 12, 7, p);
+                c.drawLine(12, 17, 12, 22.5f, p);
+                c.drawLine(1.5f, 12, 7, 12, p);
+                c.drawLine(17, 12, 22.5f, 12, p);
+                fill();
+                c.drawCircle(12, 12, 1.6f, p);
+                break;
+            case "gauge":
+                stroke();
+                arc(c, 12, 15, 9.5f, 180, 180);
+                c.drawLine(2.5f, 15, 2.5f, 18, p);
+                c.drawLine(21.5f, 15, 21.5f, 18, p);
+                c.drawLine(12, 15, 17, 9, p);
+                fill();
+                c.drawCircle(12, 15, 2, p);
+                break;
+            case "bolt":
+                fill();
+                poly(c, 13.5f, 2, 4.5f, 13.5f, 11, 13.5f, 10, 22, 19.5f, 10, 13, 10, 13.5f, 2);
+                break;
             default:
                 fill();
                 c.drawCircle(12, 12, 4, p);

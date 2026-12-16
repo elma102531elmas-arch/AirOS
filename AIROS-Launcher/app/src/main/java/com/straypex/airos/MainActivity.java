@@ -388,6 +388,16 @@ public class MainActivity extends Activity {
                 panels.animateTo(1f, 0f);
             } else if (o.equals("split")) {
                 openSplit();
+            } else if (o.equals("gm")) {
+                final String gp = it.getStringExtra("gpkg");
+                sp.edit().putBoolean("gm_cross", true).putBoolean("gm_hud", true).apply();
+                GameBoost.games.add(gp);
+                Intent li = getPackageManager().getLaunchIntentForPackage(gp);
+                if (li != null) safeStart(li);
+                final GameBoost gb = GameBoost.get(this);
+                gb.start(gp);
+                ui.postDelayed(gb::openPanel, 2500);
+                ui.postDelayed(gb::closePanel, 8500);
             } else if (o.equals("nav")) {
                 openNavSettings(1);
             } else if (o.equals("syssettings")) {
@@ -498,6 +508,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        GameBoost.get(this).home();
+        if ("games".equals(appOpen)) fillGames();
         removeLaunchView();
         if (folderOpen) closeFolder(false);
         widgets.refreshWeather(false);
@@ -1019,6 +1031,8 @@ public class MainActivity extends Activity {
         final int[] ac = accentPair();
         final UserHandle meUser = android.os.Process.myUserHandle();
         final boolean intercept = interceptSettings;
+        final java.util.Set<String> gmAdd = new java.util.HashSet<>(sp.getStringSet("gm_add", new java.util.HashSet<>()));
+        final java.util.Set<String> gmRm = new java.util.HashSet<>(sp.getStringSet("gm_rm", new java.util.HashSet<>()));
         bg.execute(() -> {
             ArrayList<AppItem> list = new ArrayList<>();
             try {
@@ -1040,6 +1054,8 @@ public class MainActivity extends Activity {
                         if (d == null) d = pm.getDefaultActivityIcon();
                         a.bmp = Icons.make(d, size, st, ac[0], ac[1]);
                         a.cat = categorize(info.getApplicationInfo(), a.pkg, a.label);
+                        if (gmAdd.contains(a.pkg)) a.cat = 0;
+                        else if (a.cat == 0 && gmRm.contains(a.pkg)) a.cat = 5;
                         list.add(a);
                     }
                 }
@@ -1072,6 +1088,14 @@ public class MainActivity extends Activity {
             ui.post(() -> {
                 apps.clear();
                 apps.addAll(list);
+                GameBoost.games.clear();
+                GameBoost.launchable.clear();
+                for (AppItem x : list) if (x.internal == null) {
+                    GameBoost.launchable.add(x.pkg);
+                    if (x.cat == 0) GameBoost.games.add(x.pkg);
+                }
+                GameBoost.saveSets(this);
+                if ("games".equals(appOpen)) fillGames();
                 byKey.clear();
                 for (AppItem a : list) byKey.put(a.key, a);
                 if (!sp.getBoolean("init", false)) {
@@ -1533,6 +1557,7 @@ public class MainActivity extends Activity {
 
     void afterLaunch(AppItem a) {
         launched = true;
+        if (a.internal == null && a.cat == 0) GameBoost.get(this).start(a.pkg);
         sp.edit().putInt("c_" + a.key, cnt(a) + 1).apply();
         if (sProg > 0f) {
             ui.postDelayed(() -> {
@@ -1761,6 +1786,8 @@ public class MainActivity extends Activity {
             menuItem(col, "Bölünmüş ekran", FG, () -> openSplit());
         }
         if (a.internal == null) {
+            final boolean isG = a.cat == 0;
+            menuItem(col, isG ? "Oyunlardan çıkar" : "Oyunlara ekle", FG, () -> setGame(a.pkg, !isG));
             menuItem(col, "Uygulama bilgisi", FG, () -> {
                 try { la.startAppDetailsActivity(a.cn, a.user, null, null); } catch (Exception e) { toast("Açılamadı"); }
             });
@@ -2344,10 +2371,6 @@ public class MainActivity extends Activity {
     // ================================================================== AIROS'un kendi uygulamaları
 
     void openInternal(AppItem a, View from) {
-        if ("games".equals(a.internal)) {
-            openFolder(from);
-            return;
-        }
         if ("settings".equals(a.internal) && settingsOpen) return;
         if (appOpen != null || root.getWidth() == 0) return;
         RectF r = null;
@@ -2383,6 +2406,9 @@ public class MainActivity extends Activity {
         } else if ("split".equals(a.internal)) {
             appPanel.dark = light ? 0xFFF7F7FA : 0xFF0D1018;
             content = buildSplit();
+        } else if ("games".equals(a.internal)) {
+            appPanel.dark = light ? 0xF0F2F2F7 : 0xE80B0E18;
+            content = buildGames();
         } else if ("notes".equals(a.internal)) {
             appPanel.dark = light ? 0xF0F2F2F7 : 0xE00B0E18;
             content = buildNotes();
@@ -2475,6 +2501,314 @@ public class MainActivity extends Activity {
             return true;
         });
         return col;
+    }
+
+    // ================================================================== Oyunlar (Air Oyun Modu)
+
+    FrameLayout gamesBox;
+    TextView[] gStat;
+    Runnable gStatL;
+
+    void setGame(String pkg, boolean on) {
+        java.util.Set<String> add = new java.util.HashSet<>(sp.getStringSet("gm_add", new java.util.HashSet<>()));
+        java.util.Set<String> rm = new java.util.HashSet<>(sp.getStringSet("gm_rm", new java.util.HashSet<>()));
+        if (on) { add.add(pkg); rm.remove(pkg); } else { rm.add(pkg); add.remove(pkg); }
+        sp.edit().putStringSet("gm_add", add).putStringSet("gm_rm", rm).apply();
+        toast(on ? "Oyunlara eklendi" : "Oyunlardan çıkarıldı");
+        loadApps();
+    }
+
+    View buildGames() {
+        gamesBox = new FrameLayout(this);
+        fillGames();
+        final GameBoost gb = GameBoost.get(this);
+        gStatL = this::updateGamesStats;
+        gb.addListener(gStatL);
+        gb.watch(gamesBox, true);
+        return gamesBox;
+    }
+
+    void stopGamesStats() {
+        GameBoost gb = GameBoost.get(this);
+        if (gStatL != null) gb.removeListener(gStatL);
+        gStatL = null;
+        if (gamesBox != null) gb.watch(gamesBox, false);
+        gStat = null;
+    }
+
+    void updateGamesStats() {
+        if (gStat == null) return;
+        GameBoost gb = GameBoost.get(this);
+        long[] r = GameBoost.ram(this);
+        gStat[0].setText(String.format(TR, "%.1f", r[0] / 1073741824f));
+        gStat[1].setText(Math.round(GameBoost.temp(this)) + "°");
+        gStat[2].setText(gb.ping >= 0 ? String.valueOf(gb.ping) : "—");
+        gStat[3].setText(String.valueOf(Math.round(gb.refreshHz())));
+    }
+
+    void fillGames() {
+        final FrameLayout box = gamesBox;
+        if (box == null) return;
+        final GameBoost gb = GameBoost.get(this);
+        int sy = box.getChildCount() > 0 && box.getChildAt(0) instanceof ScrollView ? box.getChildAt(0).getScrollY() : 0;
+        box.removeAllViews();
+        final int ACC = 0xFF0A84FF;
+        ScrollView sv = new ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(18), insT + dp(12), dp(18), insB + dp(36));
+        sv.addView(col);
+        box.addView(sv, new FrameLayout.LayoutParams(MATCH, MATCH));
+
+        TextView close = text("‹ Kapat", 17, false);
+        close.setTextColor(ACC);
+        close.setPadding(0, dp(8), dp(12), dp(8));
+        close.setOnClickListener(x -> closeInternal());
+        col.addView(close, new LinearLayout.LayoutParams(WRAP, WRAP));
+        TextView title = text("Oyunlar", 34, true);
+        title.setPadding(0, dp(10), 0, 0);
+        col.addView(title);
+        TextView sub = text("Air Oyun Modu", 15, false);
+        sub.setTextColor(FG2);
+        col.addView(sub);
+
+        // durum
+        LinearLayout stats = hrow();
+        stats.setPadding(0, dp(18), 0, 0);
+        String[] lab = {"GB boş RAM", "Pil ısısı", "ms ping", "Hz ekran"};
+        gStat = new TextView[4];
+        for (int i = 0; i < 4; i++) {
+            LinearLayout b = new LinearLayout(this);
+            b.setOrientation(LinearLayout.VERTICAL);
+            b.setGravity(Gravity.CENTER);
+            b.setPadding(dp(2), dp(14), dp(2), dp(12));
+            GradientDrawable d = new GradientDrawable();
+            d.setColor(CARD);
+            d.setCornerRadius(dp(18));
+            if (!light) d.setStroke(1, 0x14FFFFFF);
+            b.setBackground(d);
+            gStat[i] = text("—", 21, true);
+            gStat[i].setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            b.addView(gStat[i]);
+            TextView l = text(lab[i], 11, false);
+            l.setTextColor(FG2);
+            l.setSingleLine(true);
+            b.addView(l);
+            LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(0, WRAP, 1f);
+            if (i > 0) bl.leftMargin = dp(8);
+            stats.addView(b, bl);
+        }
+        col.addView(stats);
+        updateGamesStats();
+
+        // hızlandır
+        final LinearLayout boost = hrow();
+        boost.setGravity(Gravity.CENTER);
+        GradientDrawable bd = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF0A84FF, 0xFF5E5CE6});
+        bd.setCornerRadius(dp(20));
+        boost.setBackground(bd);
+        boost.setStateListAnimator(pressAnim(0.95f));
+        Glyph bolt = new Glyph(this, "bolt", Color.WHITE, 0);
+        boost.addView(bolt, new LinearLayout.LayoutParams(dp(24), dp(24)));
+        final TextView bt = text("Hızlandır", 18, true);
+        bt.setTextColor(Color.WHITE);
+        bt.setPadding(dp(8), 0, 0, 0);
+        boost.addView(bt);
+        boost.setOnClickListener(x -> {
+            bt.setText("Hızlandırılıyor…");
+            bolt.animate().rotationBy(360).setDuration(700).start();
+            gb.boost(msg -> {
+                bt.setText("Hazır · " + msg);
+                updateGamesStats();
+                ui.postDelayed(() -> bt.setText("Hızlandır"), 4000);
+            });
+        });
+        LinearLayout.LayoutParams bol = new LinearLayout.LayoutParams(MATCH, dp(58));
+        bol.topMargin = dp(14);
+        col.addView(boost, bol);
+
+        // oyunlar
+        section(col, "OYUNLARIN");
+        LinearLayout g = group(col);
+        g.setPadding(dp(6), dp(14), dp(6), dp(6));
+        ArrayList<AppItem> games = new ArrayList<>();
+        for (AppItem a : apps) if (a.cat == 0 && a.internal == null) games.add(a);
+        LinearLayout row = null;
+        for (int k = 0; k < games.size(); k++) {
+            if (k % 4 == 0) {
+                row = hrow();
+                row.setGravity(Gravity.TOP);
+                g.addView(row, new LinearLayout.LayoutParams(MATCH, WRAP));
+            }
+            AppItem a = games.get(k);
+            LinearLayout ic = makeIcon();
+            bind(ic, a, true);
+            TextView lt = (TextView) ic.getChildAt(1);
+            lt.setShadowLayer(0, 0, 0, 0);
+            lt.setTextColor(FG);
+            ic.setPadding(0, 0, 0, dp(12));
+            hook(ic, a);
+            row.addView(ic, new LinearLayout.LayoutParams(0, WRAP, 1f));
+        }
+        if (row != null) for (int k = games.size() % 4; k > 0 && k < 4; k++) row.addView(new Space(this), new LinearLayout.LayoutParams(0, 1, 1f));
+        if (games.isEmpty()) {
+            TextView e = text("Henüz oyun yok. Yüklediğin oyunlar burada toplanır.", 15, false);
+            e.setTextColor(FG2);
+            e.setGravity(Gravity.CENTER);
+            e.setPadding(dp(16), dp(18), dp(16), dp(18));
+            g.addView(e);
+        }
+        TextView addG = text("+ Oyun ekle", 16, false);
+        addG.setTextColor(ACC);
+        addG.setGravity(Gravity.CENTER);
+        addG.setPadding(0, dp(10), 0, dp(10));
+        addG.setOnClickListener(x -> pickGames());
+        g.addView(addG, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        // oyun içi
+        section(col, "OYUN İÇİ");
+        g = group(col);
+        g.addView(iconRowView("moon", 0xFF5E5CE6, "Sessiz mod", sw(sp.getBoolean("gm_dnd", true), on -> sp.edit().putBoolean("gm_dnd", on).apply())));
+        dividerI(g);
+        g.addView(iconRowView("bolt", 0xFFFF9F0A, "Otomatik hızlandır", sw(sp.getBoolean("gm_boost", true), on -> sp.edit().putBoolean("gm_boost", on).apply())));
+        dividerI(g);
+        g.addView(iconRowView("gauge", 0xFF34C759, "FPS ve ping sayacı", sw(sp.getBoolean("gm_hud", true), gb::setHud)));
+        dividerI(g);
+        g.addView(iconRowView("sun", 0xFFFFCC00, "Parlaklığı sabitle", sw(sp.getBoolean("gm_bright", false), on -> sp.edit().putBoolean("gm_bright", on).apply())));
+        dividerI(g);
+        g.addView(iconRowView("aim", 0xFFFF3B30, "Nişangah", sw(sp.getBoolean("gm_cross", false), gb::setCross)));
+
+        // nişangah önizleme
+        LinearLayout cbox = new LinearLayout(this);
+        cbox.setOrientation(LinearLayout.VERTICAL);
+        cbox.setPadding(dp(14), dp(4), dp(14), dp(14));
+        g.addView(cbox);
+        LinearLayout styles = hrow();
+        final ArrayList<GameBoost.CrossView> pvs = new ArrayList<>();
+        final int ci = sp.getInt("gm_ccolor", 0);
+        for (int s2 = 0; s2 < 4; s2++) {
+            final int st = s2;
+            GameBoost.CrossView pv = new GameBoost.CrossView(this, s2, GameBoost.CROSS_COLORS[ci], sp.getInt("gm_csize", 1));
+            pvs.add(pv);
+            pv.setOnClickListener(x -> {
+                sp.edit().putInt("gm_cstyle", st).apply();
+                gb.refreshCross();
+                fillGames();
+            });
+            LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(0, dp(56), 1f);
+            if (s2 > 0) pl.leftMargin = dp(8);
+            styles.addView(pv, pl);
+        }
+        int cs = sp.getInt("gm_cstyle", 2);
+        for (int k = 0; k < 4; k++) {
+            GradientDrawable d = new GradientDrawable();
+            d.setColor(0xFF1C1F26);
+            d.setCornerRadius(dp(14));
+            if (k == cs) d.setStroke(dp(2.5f), ACC);
+            pvs.get(k).setBackground(d);
+        }
+        cbox.addView(styles);
+        LinearLayout colors = hrow();
+        colors.setPadding(0, dp(12), 0, 0);
+        for (int k = 0; k < GameBoost.CROSS_COLORS.length; k++) {
+            final int ck = k;
+            View d = new View(this);
+            GradientDrawable dd = new GradientDrawable();
+            dd.setShape(GradientDrawable.OVAL);
+            dd.setColor(GameBoost.CROSS_COLORS[k]);
+            dd.setStroke(dp(k == ci ? 3 : 1), k == ci ? ACC : (light ? 0x33000000 : 0x33FFFFFF));
+            d.setBackground(dd);
+            d.setOnClickListener(x -> {
+                sp.edit().putInt("gm_ccolor", ck).apply();
+                gb.refreshCross();
+                fillGames();
+            });
+            LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(dp(30), dp(30));
+            dl.rightMargin = dp(10);
+            colors.addView(d, dl);
+        }
+        colors.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+        colors.addView(seg(new String[]{"S", "M", "L"}, sp.getInt("gm_csize", 1), k -> {
+            sp.edit().putInt("gm_csize", k).apply();
+            gb.refreshCross();
+            fillGames();
+        }));
+        cbox.addView(colors);
+
+        // izinler
+        section(col, "İZİNLER");
+        g = group(col);
+        g.addView(iconRow("grid", 0xFF0A84FF, "Üstte gösterme", GameBoost.canOverlay(this) ? "Açık" : "Kapalı", () -> {
+            try {
+                startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
+            } catch (Exception e) {
+                safeStart(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
+            }
+        }));
+        dividerI(g);
+        g.addView(iconRow("pad", 0xFF34C759, "Oyun algılama", AirAccess.inst != null ? "Açık" : "Kapalı",
+                () -> safeStart(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))));
+        dividerI(g);
+        android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        g.addView(iconRow("moon", 0xFF5E5CE6, "Rahatsız Etmeyin erişimi", nm.isNotificationPolicyAccessGranted() ? "Açık" : "Kapalı",
+                () -> safeStart(new Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))));
+        dividerI(g);
+        g.addView(iconRow("gauge", 0xFFFF9500, "Gerçek FPS ölçümü", GameBoost.realFpsOk(this) ? "Açık" : "Kapalı", this::fpsHelp));
+
+        TextView hint = text("Oyundayken ekranın sağ kenarındaki çizgiyi içeri kaydır: oyun paneli açılır.", 13, false);
+        hint.setTextColor(FG2);
+        hint.setGravity(Gravity.CENTER);
+        hint.setPadding(dp(10), dp(18), dp(10), 0);
+        col.addView(hint);
+        final int fy = sy;
+        if (fy > 0) sv.post(() -> sv.scrollTo(0, fy));
+    }
+
+    void fpsHelp() {
+        final String cmd = "adb shell pm grant " + getPackageName() + " android.permission.DUMP";
+        new AlertDialog.Builder(this, dialogTheme())
+                .setTitle("Gerçek FPS ölçümü")
+                .setMessage(GameBoost.realFpsOk(this)
+                        ? "Açık. Oyun panelinde oyunun gerçek FPS'i gösteriliyor."
+                        : "Android, oyunun FPS'ini okumaya normal uygulamalara izin vermiyor. Bir kere bilgisayardan (veya Shizuku / kablosuz hata ayıklama ile) şu komutu çalıştırınca gerçek FPS açılır:\n\n" + cmd
+                        + "\n\nİzin yokken panelde ekran yenileme hızı (Hz) gösterilir.")
+                .setPositiveButton(GameBoost.realFpsOk(this) ? "Tamam" : "Komutu kopyala", (d, w) -> {
+                    if (GameBoost.realFpsOk(this)) return;
+                    android.content.ClipboardManager cb = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    cb.setPrimaryClip(android.content.ClipData.newPlainText("adb", cmd));
+                    toast("Kopyalandı");
+                })
+                .setNegativeButton("Kapat", null)
+                .show();
+    }
+
+    void pickGames() {
+        final ArrayList<AppItem> all = new ArrayList<>();
+        for (AppItem a : apps) if (a.internal == null) all.add(a);
+        String[] names = new String[all.size()];
+        final boolean[] chk = new boolean[all.size()];
+        for (int i = 0; i < all.size(); i++) {
+            names[i] = all.get(i).label;
+            chk[i] = all.get(i).cat == 0;
+        }
+        final boolean[] orig = chk.clone();
+        new AlertDialog.Builder(this, dialogTheme())
+                .setTitle("Oyunları seç")
+                .setMultiChoiceItems(names, chk, (d, w, v) -> chk[w] = v)
+                .setPositiveButton("Kaydet", (d, w) -> {
+                    java.util.Set<String> add = new java.util.HashSet<>(sp.getStringSet("gm_add", new java.util.HashSet<>()));
+                    java.util.Set<String> rm = new java.util.HashSet<>(sp.getStringSet("gm_rm", new java.util.HashSet<>()));
+                    for (int i = 0; i < all.size(); i++) {
+                        if (chk[i] == orig[i]) continue;
+                        String p = all.get(i).pkg;
+                        if (chk[i]) { add.add(p); rm.remove(p); } else { rm.add(p); add.remove(p); }
+                    }
+                    sp.edit().putStringSet("gm_add", add).putStringSet("gm_rm", rm).apply();
+                    loadApps();
+                })
+                .setNegativeButton("Vazgeç", null)
+                .show();
     }
 
     void askAccess() {
@@ -2577,6 +2911,7 @@ public class MainActivity extends Activity {
 
     void closeInternal() {
         if (appOpen == null) return;
+        if ("games".equals(appOpen)) stopGamesStats();
         appOpen = null;
         settingsOpen = false;
         imeView = null;

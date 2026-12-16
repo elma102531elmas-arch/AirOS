@@ -16,16 +16,17 @@ adb shell am start -n $A --ei wallSrc 1 --ei wall 7
 sleep 10
 adb shell cmd notification post -S bigtext -t "Ahmet" t1 "Akşam Roblox oynuyor muyuz? Yeni harita çıkmış"
 adb shell cmd notification post -S bigtext -t "YouTube" t2 "Videon 1.000 görüntülemeye ulaştı"
+adb shell appops set com.straypex.airos SYSTEM_ALERT_WINDOW allow
+adb shell pm grant com.straypex.airos android.permission.DUMP || true
+adb shell cmd notification allow_dnd com.straypex.airos || true
 adb shell input keyevent KEYCODE_HOME
-cap 1-ana-ekran 4
-adb shell am start -n $A --es open cc
-cap 2-kontrol-merkezi 4
-adb shell input keyevent KEYCODE_BACK
 sleep 2
-adb shell am start -n $A --es open notif
-cap 3-bildirimler 4
-adb shell input keyevent KEYCODE_BACK
-sleep 2
-adb shell am start -n $A --es open split
-cap 4-bolunmus-ekran 6
+adb shell am start -n $A --es open games
+cap 1-oyunlar 5
+adb shell input keyevent KEYCODE_HOME
+sleep 3
+adb shell am start -n $A --es open gm --es gpkg com.google.android.deskclock
+cap 2-oyun-paneli 6
+cap 3-nisangah-fps 6
+adb logcat -d | grep -iE "AndroidRuntime|FATAL" | tail -30 || true
 ls -la shots

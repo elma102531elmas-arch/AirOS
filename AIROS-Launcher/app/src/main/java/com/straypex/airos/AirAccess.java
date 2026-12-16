@@ -15,7 +15,11 @@ public class AirAccess extends AccessibilityService {
     }
 
     @Override
-    public void onAccessibilityEvent(AccessibilityEvent event) { }
+    public void onAccessibilityEvent(AccessibilityEvent event) {
+        if (event == null || event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
+        CharSequence p = event.getPackageName();
+        if (p != null) GameBoost.onWindow(this, p.toString());
+    }
 
     @Override
     public void onInterrupt() { }
