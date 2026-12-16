@@ -28,5 +28,7 @@ sleep 3
 adb shell am start -n $A --es open gm --es gpkg com.google.android.deskclock
 cap 2-oyun-paneli 6
 cap 3-nisangah-fps 6
-adb logcat -d | grep -iE "AndroidRuntime|FATAL" | tail -30 || true
+adb logcat -d | grep -iE "AirFps|avc.*airos" | tail -40 || true
+adb shell dumpsys SurfaceFlinger --list | grep -i deskclock || true
+for L in $(adb shell dumpsys SurfaceFlinger --list | grep -i deskclock | tr -d '\r' | tr ' ' '_'); do echo "== $L"; adb shell "dumpsys SurfaceFlinger --latency '$(echo $L | tr '_' ' ')'" | head -4; done || true
 ls -la shots

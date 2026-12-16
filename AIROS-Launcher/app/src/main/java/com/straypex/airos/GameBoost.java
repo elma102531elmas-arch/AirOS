@@ -476,6 +476,7 @@ class GameBoost {
     int measureFps(String pkg) {
         if (layers == null || layers.isEmpty()) {
             layers = findLayers(pkg);
+            android.util.Log.i("AirFps", "layers " + layers);
             layerIdx = 0;
             layerMiss = 0;
             if (layers.isEmpty()) return -1;
@@ -483,6 +484,7 @@ class GameBoost {
         String name = layers.get(layerIdx % layers.size());
         List<String> out = exec("dumpsys", "SurfaceFlinger", "--latency", name);
         long now = System.nanoTime();
+        android.util.Log.i("AirFps", "latency " + name + " lines=" + out.size() + (out.size() > 1 ? " l1=" + out.get(1) : out.isEmpty() ? "" : " l0=" + out.get(0)));
         int n = 0, valid = 0;
         for (int i = 1; i < out.size(); i++) {
             String[] parts = out.get(i).trim().split("\\s+");
@@ -509,6 +511,7 @@ class GameBoost {
 
     static List<String> findLayers(String pkg) {
         List<String> all = exec("dumpsys", "SurfaceFlinger", "--list");
+        android.util.Log.i("AirFps", "list lines=" + all.size() + (all.isEmpty() ? "" : " first=" + all.get(0)));
         ArrayList<String> c = new ArrayList<>();
         for (String s : all) if (s.contains(pkg) && !s.contains("Permission Denial")) c.add(s.trim());
         Collections.sort(c, (a, b) -> score(b) - score(a));
@@ -902,8 +905,8 @@ class GameBoost {
                 refreshCross();
                 paintDots(dots);
             });
-            LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(dp(28), dp(28));
-            dl.rightMargin = dp(10);
+            LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(dp(24), dp(24));
+            dl.rightMargin = dp(8);
             colors.addView(d, dl);
         }
         paintDots(dots);
@@ -920,7 +923,7 @@ class GameBoost {
                 refreshCross();
                 paintSizes(sz);
             });
-            LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(dp(30), dp(28));
+            LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(dp(28), dp(26));
             ll.leftMargin = dp(4);
             colors.addView(t, ll);
         }
