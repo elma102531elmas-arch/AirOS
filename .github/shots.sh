@@ -16,26 +16,12 @@ adb shell am start -n $A --ei wallSrc 1 --ei wall 7
 sleep 10
 adb shell cmd notification post -S bigtext -t "Ahmet" t1 "Akşam Roblox oynuyor muyuz? Yeni harita çıkmış"
 adb shell cmd notification post -S bigtext -t "YouTube" t2 "Videon 1.000 görüntülemeye ulaştı"
-adb shell appops set com.straypex.airos SYSTEM_ALERT_WINDOW allow
-adb shell pm grant com.straypex.airos android.permission.DUMP || true
-adb shell cmd notification allow_dnd com.straypex.airos || true
-adb shell input keyevent KEYCODE_HOME
-sleep 2
-adb shell am start -n $A --es open games
-cap 1-oyunlar 5
 adb shell input keyevent KEYCODE_HOME
 sleep 3
-adb shell am start -n $A --es open gm --es gpkg com.google.android.deskclock
-cap 2-oyun-paneli 6
-cap 3-nisangah-fps 6
-adb shell input keyevent KEYCODE_HOME
-sleep 3
-adb logcat -c
-adb shell am start -n $A --es open gm --es gpkg com.android.settings --ez nopanel true
-sleep 4
-for k in 1 2 3 4 5 6; do adb shell input swipe 540 1800 540 500 300; adb shell input swipe 540 500 540 1800 300; done &
-sleep 3
-cap 4-fps-kaydirma 0
+adb shell screenrecord --time-limit 6 --bit-rate 8000000 /sdcard/boot.mp4 &
+sleep 0.5
+adb shell am start -n $A --es open boot
+cap 1-acilis 1.9
 wait
-adb logcat -d | grep -i "AirFps" | tail -25 || true
+adb pull /sdcard/boot.mp4 shots/boot.mp4
 ls -la shots

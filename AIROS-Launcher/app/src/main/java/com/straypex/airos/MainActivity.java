@@ -299,32 +299,115 @@ public class MainActivity extends Activity {
     }
 
     /** Air OS açılış ekranı: logo + dönen çember. */
+    /** Açılış animasyonu: telefon yeniden başlayınca HyperOS animasyonundan sonra bir kere oynar. */
+    boolean firstSinceBoot() {
+        int bc = Settings.Global.getInt(getContentResolver(), Settings.Global.BOOT_COUNT, -1);
+        if (bc < 0) return android.os.SystemClock.elapsedRealtime() < 5 * 60_000L && !splashShown;
+        if (sp.getInt("bootSeen", -2) == bc) return false;
+        sp.edit().putInt("bootSeen", bc).apply();
+        return true;
+    }
+
     void showBootSplash() {
-        if (splashShown) return;
+        if (splashShown || !firstSinceBoot()) return;
+        playBoot();
+    }
+
+    void playBoot() {
         splashShown = true;
-        final FrameLayout sp0 = new FrameLayout(this);
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xFF06143A, 0xFF020818, 0xFF06143A});
-        sp0.setBackground(g);
-        sp0.setClickable(true);
-        LinearLayout col = new LinearLayout(this);
-        col.setOrientation(LinearLayout.VERTICAL);
-        col.setGravity(Gravity.CENTER);
-        ImageView logo = new ImageView(this);
-        logo.setImageResource(R.drawable.air_logo);
-        logo.setAdjustViewBounds(true);
-        col.addView(logo, new LinearLayout.LayoutParams(dp(230), WRAP));
-        android.widget.ProgressBar pb = new android.widget.ProgressBar(this);
-        pb.setIndeterminateTintList(ColorStateList.valueOf(0x99FFFFFF));
-        LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(dp(34), dp(34));
-        pl.topMargin = dp(56);
-        col.addView(pb, pl);
-        sp0.addView(col, new FrameLayout.LayoutParams(MATCH, MATCH));
-        root.addView(sp0, new FrameLayout.LayoutParams(MATCH, MATCH));
-        logo.setAlpha(0f);
-        logo.setScaleX(0.9f);
-        logo.setScaleY(0.9f);
-        logo.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(600).setInterpolator(new PathInterpolator(0.2f, 0.9f, 0.2f, 1f)).start();
-        ui.postDelayed(() -> sp0.animate().alpha(0f).setDuration(380).withEndAction(() -> root.removeView(sp0)).start(), 1500);
+        final BootView bv = new BootView(this);
+        bv.setClickable(true);
+        root.addView(bv, new FrameLayout.LayoutParams(MATCH, MATCH));
+        homeLayer.setScaleX(1.12f);
+        homeLayer.setScaleY(1.12f);
+        homeLayer.setAlpha(0f);
+        ValueAnimator va = ValueAnimator.ofFloat(0f, 1f);
+        va.setDuration(2700);
+        va.setInterpolator(null);
+        va.addUpdateListener(a -> {
+            bv.t = (float) a.getAnimatedValue();
+            bv.invalidate();
+        });
+        va.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                bv.animate().alpha(0f).scaleX(1.06f).scaleY(1.06f).setDuration(460)
+                        .setInterpolator(new PathInterpolator(0.4f, 0f, 0.2f, 1f))
+                        .withEndAction(() -> root.removeView(bv)).start();
+                homeLayer.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(620)
+                        .setInterpolator(new PathInterpolator(0.2f, 0.9f, 0.25f, 1f))
+                        .withEndAction(MainActivity.this::invalidateGlass).start();
+            }
+        });
+        va.start();
+    }
+
+    static float clamp01(float v) {
+        return v < 0 ? 0 : v > 1 ? 1 : v;
+    }
+
+    static float easeOut(float v) {
+        v = clamp01(v);
+        return 1f - (1f - v) * (1f - v) * (1f - v);
+    }
+
+    class BootView extends View {
+        float t;
+        final Bitmap logo = BitmapFactory.decodeResource(getResources(), R.drawable.air_logo);
+        final Paint bp = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        final Paint gp = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final Paint shp = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final Paint barP = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final RectF r = new RectF();
+
+        BootView(Context c) {
+            super(c);
+            shp.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_ATOP));
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            c.drawColor(Color.BLACK);
+            if (logo == null) return;
+            float w = getWidth(), h = getHeight();
+            float in = easeOut(t / 0.28f);
+            float lw = dp(230) * (0.86f + 0.14f * in);
+            float lh = lw * logo.getHeight() / logo.getWidth();
+            float cx = w / 2f, cy = h / 2f - dp(20);
+            r.set(cx - lw / 2, cy - lh / 2, cx + lw / 2, cy + lh / 2);
+
+            // arka parıltı
+            float pulse = 0.75f + 0.25f * (float) Math.sin(t * Math.PI * 3);
+            float ga = in * pulse * (1f - clamp01((t - 0.85f) / 0.15f) * 0.5f);
+            gp.setShader(new android.graphics.RadialGradient(cx, cy, dp(200),
+                    new int[]{Color.argb((int) (110 * ga), 40, 110, 255), Color.argb((int) (40 * ga), 90, 70, 255), 0},
+                    new float[]{0f, 0.55f, 1f}, android.graphics.Shader.TileMode.CLAMP));
+            c.drawCircle(cx, cy, dp(200), gp);
+
+            // logo + ışık süpürmesi
+            int sc = c.saveLayer(r, null);
+            bp.setAlpha((int) (255 * in));
+            c.drawBitmap(logo, null, r, bp);
+            float sw = clamp01((t - 0.32f) / 0.38f);
+            if (sw > 0f && sw < 1f) {
+                float x = r.left - lw * 0.4f + (lw * 1.8f) * sw;
+                shp.setShader(new android.graphics.LinearGradient(x - dp(60), 0, x + dp(60), dp(40),
+                        new int[]{0, 0xCCFFFFFF, 0}, null, android.graphics.Shader.TileMode.CLAMP));
+                c.drawRect(r, shp);
+            }
+            c.restoreToCount(sc);
+
+            // yükleme çubuğu
+            float ba = clamp01((t - 0.2f) / 0.2f);
+            float bw = dp(130), bh = dp(3.5f), by = r.bottom + dp(64);
+            barP.setColor(Color.argb((int) (40 * ba), 255, 255, 255));
+            r.set(cx - bw / 2, by, cx + bw / 2, by + bh);
+            c.drawRoundRect(r, bh / 2, bh / 2, barP);
+            float pr = easeOut(clamp01((t - 0.22f) / 0.74f));
+            barP.setColor(Color.argb((int) (230 * ba), 255, 255, 255));
+            r.set(cx - bw / 2, by, cx - bw / 2 + bw * pr, by + bh);
+            c.drawRoundRect(r, bh / 2, bh / 2, barP);
+        }
     }
 
     /** Ekran görüntüsü otomasyonu için: am start --ei iconStyle 2 --es open notes ... */
@@ -386,6 +469,8 @@ public class MainActivity extends Activity {
             } else if (o.equals("cc") || o.equals("notif")) {
                 panels.prepare(o.equals("cc") ? Panels.CC : Panels.NOTIF);
                 panels.animateTo(1f, 0f);
+            } else if (o.equals("boot")) {
+                playBoot();
             } else if (o.equals("split")) {
                 openSplit();
             } else if (o.equals("gm")) {
