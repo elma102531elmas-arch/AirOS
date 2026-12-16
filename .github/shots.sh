@@ -27,5 +27,5 @@ cap 3-bildirimler 4
 adb shell input keyevent KEYCODE_BACK
 sleep 2
 adb shell am start -n $A --es open split
-cap 4-bolunmus-ekran 7
+cap 4-bolunmus-ekran 6
 ls -la shots

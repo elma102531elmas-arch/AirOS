@@ -387,9 +387,7 @@ public class MainActivity extends Activity {
                 panels.prepare(o.equals("cc") ? Panels.CC : Panels.NOTIF);
                 panels.animateTo(1f, 0f);
             } else if (o.equals("split")) {
-                AppItem ss = null;
-                for (AppItem x : apps) if (x.pkg.contains("calendar")) ss = x;
-                if (ss != null) splitScreen(ss, iconViews.get(ss.key));
+                openSplit();
             } else if (o.equals("nav")) {
                 openNavSettings(1);
             } else if (o.equals("syssettings")) {
@@ -1756,8 +1754,10 @@ public class MainActivity extends Activity {
             putList("dock", dockL);
             buildHome();
         });
+        if ("web".equals(a.internal) || "notes".equals(a.internal)) {
+            menuItem(col, "Bölünmüş ekran", FG, () -> openSplit());
+        }
         if (a.internal == null) {
-            menuItem(col, "Bölünmüş ekran", FG, () -> splitScreen(a, anchor));
             menuItem(col, "Uygulama bilgisi", FG, () -> {
                 try { la.startAppDetailsActivity(a.cn, a.user, null, null); } catch (Exception e) { toast("Açılamadı"); }
             });
@@ -2377,6 +2377,9 @@ public class MainActivity extends Activity {
             settingsOpen = true;
             appPanel.dark = light ? 0xF0F2F2F7 : 0xF00B0F1C;
             content = buildSettingsContent();
+        } else if ("split".equals(a.internal)) {
+            appPanel.dark = light ? 0xFFF7F7FA : 0xFF0D1018;
+            content = buildSplit();
         } else if ("notes".equals(a.internal)) {
             appPanel.dark = light ? 0xF0F2F2F7 : 0xE00B0E18;
             content = buildNotes();
@@ -2421,10 +2424,60 @@ public class MainActivity extends Activity {
         }, 900);
     }
 
+    /** Air OS bölünmüş ekran: üstte Air Web, altta Notlar; ortadaki çubukla boyut ayarlanır. */
+    void openSplit() {
+        if (appOpen != null) closeInternal();
+        AppItem a = new AppItem();
+        a.internal = "split";
+        ui.postDelayed(() -> openInternal(a, null), appOpen == null ? 0 : 420);
+    }
+
+    View buildSplit() {
+        final LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        final FrameLayout top = new FrameLayout(this), bot = new FrameLayout(this);
+        browser = new Browser(this);
+        top.addView(browser.build(false, null), new FrameLayout.LayoutParams(MATCH, MATCH));
+        bot.addView(buildNotes(), new FrameLayout.LayoutParams(MATCH, MATCH));
+        final LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(MATCH, 0, 0.55f);
+        final LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(MATCH, 0, 0.45f);
+        col.addView(top, tl);
+        FrameLayout handle = new FrameLayout(this);
+        handle.setBackgroundColor(light ? 0xFFE5E5EA : 0xFF000000);
+        View pill = new View(this);
+        GradientDrawable pd = new GradientDrawable();
+        pd.setColor(light ? 0x66000000 : 0x99FFFFFF);
+        pd.setCornerRadius(dp(3));
+        pill.setBackground(pd);
+        handle.addView(pill, new FrameLayout.LayoutParams(dp(48), dp(5), Gravity.CENTER));
+        col.addView(handle, new LinearLayout.LayoutParams(MATCH, dp(22)));
+        col.addView(bot, bl);
+        handle.setOnTouchListener((hv, e) -> {
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                hv.getParent().requestDisallowInterceptTouchEvent(true);
+                pill.animate().scaleX(1.3f).setDuration(150).start();
+            }
+            if (e.getActionMasked() == MotionEvent.ACTION_MOVE) {
+                int[] loc = new int[2];
+                col.getLocationOnScreen(loc);
+                float f = (e.getRawY() - loc[1]) / Math.max(1f, col.getHeight());
+                f = Math.max(0.22f, Math.min(0.78f, f));
+                tl.weight = f;
+                bl.weight = 1f - f;
+                top.setLayoutParams(tl);
+                bot.setLayoutParams(bl);
+            }
+            if (e.getActionMasked() == MotionEvent.ACTION_UP || e.getActionMasked() == MotionEvent.ACTION_CANCEL)
+                pill.animate().scaleX(1f).setDuration(220).setInterpolator(new Spring(0.6, 14)).start();
+            return true;
+        });
+        return col;
+    }
+
     void askAccess() {
         new AlertDialog.Builder(this, dialogTheme())
                 .setTitle("Air OS izni")
-                .setMessage("Bölünmüş ekran ve kilit tuşu için Erişilebilirlik'te \"Air OS\"u bir kere açman gerekiyor.")
+                .setMessage("Kontrol Merkezi'ndeki kilit tuşu için Erişilebilirlik'te \"Air OS\"u bir kere açman gerekiyor.")
                 .setPositiveButton("Aç", (d, w) -> safeStart(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)))
                 .setNegativeButton("İptal", null)
                 .show();
