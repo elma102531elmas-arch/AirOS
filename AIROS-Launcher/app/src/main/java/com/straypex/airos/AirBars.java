@@ -63,6 +63,12 @@ class AirBars {
         return Math.round(v * den);
     }
 
+    int gestureH() {
+        int h = sysDimen("navigation_bar_gesture_height", 0);
+        if (h <= 0) h = sysDimen("navigation_bar_height", dp(24));
+        return Math.min(h, dp(28));
+    }
+
     int sysDimen(String name, int def) {
         int id = svc.getResources().getIdentifier(name, "dimen", "android");
         return id > 0 ? svc.getResources().getDimensionPixelSize(id) : def;
@@ -131,6 +137,11 @@ class AirBars {
                 if (b.left <= 0) nl = t;
                 else if (b.right >= W) nr = t;
             }
+        }
+        boolean gesture = Settings.Secure.getInt(svc.getContentResolver(), "navigation_mode", 0) == 2;
+        if (gesture && !nv) {
+            nv = sv;
+            nb = gestureH();
         }
         // kendi panelimiz açıkken, parmak şeritteyken ya da sistem paneli açıkken durum çubuğu kararını değiştirme
         if (host != null || full || (top != null && top.pulling)) sv = statusVis;
@@ -326,6 +337,7 @@ class AirBars {
                 }
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL: {
+                    android.util.Log.i("AirBars", "strip " + (e.getActionMasked() == MotionEvent.ACTION_UP ? "up" : "cancel") + " dy=" + (e.getRawY() - y0) + " pulling=" + pulling);
                     if (pulling && panels != null) {
                         vt.computeCurrentVelocity(1000);
                         float v = vt.getYVelocity();

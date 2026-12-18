@@ -34,15 +34,19 @@ sleep 1.5
 # başka uygulamanın üstünden Air paneli
 adb shell am start -n com.google.android.deskclock/com.android.deskclock.DeskClock
 sleep 3
-adb shell input swipe 900 20 900 1500 450
-cap 3-uygulamada-kontrol-merkezi 1.5
-adb shell input swipe 540 2000 540 300 250
-sleep 1.5
+cap 5-air-cizgisi 0.5
 adb shell input swipe 200 20 200 1500 450
 cap 4-uygulamada-bildirimler 1.5
 adb shell input swipe 540 2000 540 300 250
+sleep 2
+adb shell input swipe 900 20 900 1500 450
+cap 3-uygulamada-kontrol-merkezi 1.5
+adb shell input swipe 540 2000 540 300 250
+sleep 2
+adb shell input swipe 250 20 250 1500 450
+cap 3b-tekrar-bildirimler 1.5
+adb shell input swipe 540 2000 540 300 250
 sleep 1.5
-cap 5-air-cizgisi 0.5
 # 3 tuşlu gezinme
 adb shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton || adb shell cmd overlay enable com.android.internal.systemui.navbar.threebutton
 sleep 4
