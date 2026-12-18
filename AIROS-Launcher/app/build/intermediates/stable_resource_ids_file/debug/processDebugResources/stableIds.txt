@@ -1,0 +1,11 @@
+com.straypex.airos:string/app_name = 0x7f030001
+com.straypex.airos:string/access_desc = 0x7f030000
+com.straypex.airos:style/Theme.Airos = 0x7f040000
+com.straypex.airos:mipmap/ic_launcher = 0x7f020000
+com.straypex.airos:drawable/ic_fg = 0x7f010005
+com.straypex.airos:xml/air_access = 0x7f050000
+com.straypex.airos:drawable/air_logo = 0x7f010000
+com.straypex.airos:drawable/ic_air_fg = 0x7f010003
+com.straypex.airos:drawable/ic_bg = 0x7f010004
+com.straypex.airos:drawable/ic_air_bg = 0x7f010002
+com.straypex.airos:drawable/air_web_icon = 0x7f010001

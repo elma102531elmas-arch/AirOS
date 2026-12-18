@@ -1,0 +1,28 @@
+{
+    "logs": [
+        {
+            "outputFile": "com.straypex.airos.app-mergeDebugResources-2:/values/values.xml",
+            "map": [
+                {
+                    "source": "/home/runner/work/AirOS/AirOS/AIROS-Launcher/app/src/main/res/values/themes.xml",
+                    "from": {
+                        "startLines": "3,2,5",
+                        "startColumns": "4,4,4",
+                        "startOffsets": "99,55,394",
+                        "endLines": "3,2,15",
+                        "endColumns": "293,43,12",
+                        "endOffsets": "388,94,1077"
+                    },
+                    "to": {
+                        "startLines": "2,3,4",
+                        "startColumns": "4,4,4",
+                        "startOffsets": "55,349,393",
+                        "endLines": "2,3,14",
+                        "endColumns": "293,43,12",
+                        "endOffsets": "344,388,1076"
+                    }
+                }
+            ]
+        }
+    ]
+}

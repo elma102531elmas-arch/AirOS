@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="access_desc">Air OS bu izinle telefonun her yerinde kendi üst panelini ve gezinme çubuğunu gösterir (sistem çubuklarının açık olup olmadığına bakar), oyunlarda Oyun Modunu açar, ekran görüntüsü alır ve kilit tuşunu çalıştırır. Yazılarını ve ekrandaki içeriği okumaz.</string>
+    <string name="app_name">Air OS</string>
+    <style name="Theme.Airos" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowShowWallpaper">false</item>
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:colorAccent">#0A84FF</item>
+        <item name="android:colorPrimary">#0A84FF</item>
+    </style>
+</resources>

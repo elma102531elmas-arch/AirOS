@@ -1,0 +1,13 @@
+R_DEF: Internal format may change without notice
+local
+drawable air_logo
+drawable air_web_icon
+drawable ic_air_bg
+drawable ic_air_fg
+drawable ic_bg
+drawable ic_fg
+mipmap ic_launcher
+string access_desc
+string app_name
+style Theme.Airos
+xml air_access
