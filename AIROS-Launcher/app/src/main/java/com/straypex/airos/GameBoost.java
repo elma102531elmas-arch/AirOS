@@ -440,7 +440,6 @@ class GameBoost {
             long now = System.currentTimeMillis();
             String g = active ? game : null;
             fps = g != null && realFpsOk(c) ? measureFps(g) : -1;
-            if (g != null) android.util.Log.i("AirFps", "fps=" + fps + " layer=" + (layers == null || layers.isEmpty() ? "-" : layers.get(layerIdx % layers.size())));
             if (now - lastPing > 2000) {
                 lastPing = now;
                 ping = measurePing();
@@ -477,7 +476,6 @@ class GameBoost {
     int measureFps(String pkg) {
         if (layers == null || layers.isEmpty()) {
             layers = findLayers(pkg);
-            android.util.Log.i("AirFps", "layers " + layers);
             layerIdx = 0;
             layerMiss = 0;
             if (layers.isEmpty()) return -1;

@@ -113,7 +113,6 @@ class Panels {
     }
 
     void set(float p) {
-        if (overlay && (p == 0f || p == 1f)) android.util.Log.i("AirBars", "panel set " + p + " vis=" + layer.isAttachedToWindow());
         prog = p;
         layer.setVisibility(p > 0.001f ? View.VISIBLE : View.INVISIBLE);
         bg.setAlpha(Math.min(1f, p * 1.3f));
