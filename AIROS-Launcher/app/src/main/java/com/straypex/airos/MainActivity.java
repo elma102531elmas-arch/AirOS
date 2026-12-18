@@ -166,7 +166,10 @@ public class MainActivity extends Activity {
 
     int layoutMode, wallSource, launchAnim;
     Widgets widgets;
-    Panels panels;
+    Panels panels, ovPanels;
+    static MainActivity inst;
+    Browser webCache;
+    View webCacheView;
     AirSettings airSet;
     FrameLayout folderLayer;
     boolean folderOpen, splashShown;
@@ -259,6 +262,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        AirCrash.install(this);
+        inst = this;
         sp = getSharedPreferences("airos", MODE_PRIVATE);
         la = (LauncherApps) getSystemService(Context.LAUNCHER_APPS_SERVICE);
         um = (UserManager) getSystemService(Context.USER_SERVICE);
@@ -296,6 +301,11 @@ public class MainActivity extends Activity {
         loadApps();
         showBootSplash();
         handleDemo(getIntent());
+        final String crash = sp.getString("crash", null);
+        if (crash != null) {
+            sp.edit().remove("crash").apply();
+            ui.postDelayed(() -> showCrash(crash), 3200);
+        }
     }
 
     /** Air OS açılış ekranı: logo + dönen çember. */
@@ -306,6 +316,20 @@ public class MainActivity extends Activity {
         if (sp.getInt("bootSeen", -2) == bc) return false;
         sp.edit().putInt("bootSeen", bc).apply();
         return true;
+    }
+
+    void showCrash(final String crash) {
+        if (isFinishing()) return;
+        new AlertDialog.Builder(this, dialogTheme())
+                .setTitle("Air OS bir hatayla kapandı")
+                .setMessage("Hatayı kopyalayıp gönderirsen düzeltebilirim.\n\n" + (crash.length() > 900 ? crash.substring(0, 900) + "…" : crash))
+                .setPositiveButton("Kopyala", (d, w) -> {
+                    android.content.ClipboardManager cb = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    cb.setPrimaryClip(android.content.ClipData.newPlainText("Air OS hata", crash));
+                    toast("Hata kopyalandı");
+                })
+                .setNegativeButton("Kapat", null)
+                .show();
     }
 
     void showBootSplash() {
@@ -471,6 +495,18 @@ public class MainActivity extends Activity {
                 panels.animateTo(1f, 0f);
             } else if (o.equals("boot")) {
                 playBoot();
+            } else if (o.equals("emu")) {
+                AppItem wa = byKey.get("airos:web");
+                if (wa != null) {
+                    openInternal(wa, null);
+                    ui.postDelayed(() -> { if (browser != null) browser.openEmu(); }, 900);
+                }
+            } else if (o.equals("immersive")) {
+                if (Build.VERSION.SDK_INT >= 30 && getWindow().getInsetsController() != null) {
+                    getWindow().getInsetsController().setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                    getWindow().getInsetsController().hide(android.view.WindowInsets.Type.systemBars());
+                    ui.postDelayed(() -> getWindow().getInsetsController().show(android.view.WindowInsets.Type.systemBars()), 6000);
+                }
             } else if (o.equals("split")) {
                 openSplit();
             } else if (o.equals("gm")) {
@@ -627,6 +663,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        if (inst == this) inst = null;
         ui.removeCallbacksAndMessages(null);
         try { la.unregisterCallback(cb); } catch (Exception ignored) { }
         if (Build.VERSION.SDK_INT >= 27 && colorsListener != null) {
@@ -646,12 +683,18 @@ public class MainActivity extends Activity {
         else if (settingsOpen) closeSettings();
         else if (sProg > 0f) animateSearch(0f, 0f);
         else pager.setPage(0, true);
+        final String ao = intent.getStringExtra("airOpen");
+        if (ao != null) ui.postDelayed(() -> {
+            AppItem a = byKey.get("airos:" + ao);
+            if (a != null && appOpen == null) openInternal(a, iconViews.get(a.key));
+        }, 450);
         handleDemo(intent);
     }
 
     @SuppressWarnings("deprecation")
     @Override
     public void onBackPressed() {
+        if (browser != null && browser.exitFullscreen()) return;
         if (menuOpen) dismissMenu();
         else if (panels.isOpen()) panels.close();
         else if (folderOpen) closeFolder(true);
@@ -668,6 +711,11 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req == Browser.REQ_FILE) {
+            Browser br = browser != null ? browser : webCache;
+            if (br != null) br.onFile(res, data);
+            return;
+        }
         if (res != RESULT_OK || data == null || data.getData() == null) return;
         if (req != REQ_HOME && req != REQ_LOCK) return;
         final Uri uri = data.getData();
@@ -755,6 +803,10 @@ public class MainActivity extends Activity {
         root.addView(homeLayer, new FrameLayout.LayoutParams(MATCH, MATCH));
         panels = new Panels(this);
         root.addView(panels.layer, new FrameLayout.LayoutParams(MATCH, MATCH));
+        AirNotifService.onChange = () -> {
+            if (panels != null) panels.notifChanged();
+            if (ovPanels != null) ovPanels.notifChanged();
+        };
 
         buildSearch();
 
@@ -2459,7 +2511,16 @@ public class MainActivity extends Activity {
 
     void openInternal(AppItem a, View from) {
         if ("settings".equals(a.internal) && settingsOpen) return;
+        if (appOpen != null && (appLayer.getVisibility() != View.VISIBLE || appLayer.getChildCount() == 0)) {
+            // takılı kalmış durum: temizle
+            appOpen = null;
+            settingsOpen = false;
+        }
         if (appOpen != null || root.getWidth() == 0) return;
+        if (appAnim != null) {
+            appAnim.cancel();
+            appAnim = null;
+        }
         RectF r = null;
         if (from != null && from.isAttachedToWindow()) {
             View iv = from instanceof LinearLayout && ((LinearLayout) from).getChildCount() > 0 ? ((LinearLayout) from).getChildAt(0) : from;
@@ -2501,9 +2562,25 @@ public class MainActivity extends Activity {
             content = buildNotes();
         } else if ("web".equals(a.internal)) {
             appPanel.dark = light ? 0xFFF7F7FA : 0xFF0D1018;
-            browser = new Browser(this);
-            content = browser.build(pendingIncog, pendingUrl);
-            lightBars = light && !pendingIncog;
+            if (webCache != null && webCacheView != null && !pendingIncog) {
+                // Air Web kapanmaz: kaldığın sayfa açık kalır
+                browser = webCache;
+                content = webCacheView;
+                if (content.getParent() instanceof ViewGroup) ((ViewGroup) content.getParent()).removeView(content);
+                browser.resumeWeb();
+                browser.applyColors();
+                if (pendingUrl != null) browser.go(pendingUrl);
+                lightBars = light;
+            } else {
+                browser = new Browser(this);
+                content = browser.build(pendingIncog, pendingUrl);
+                lightBars = light && !pendingIncog;
+                if (!pendingIncog) {
+                    if (webCache != null) webCache.destroy();
+                    webCache = browser;
+                    webCacheView = content;
+                }
+            }
             pendingIncog = false;
             pendingUrl = null;
         } else {
@@ -3006,14 +3083,24 @@ public class MainActivity extends Activity {
         setLightBars(false);
         final Browser br = browser;
         browser = null;
+        if (br != null && br == webCache) br.pauseWeb();
         final View from = appFrom;
+        final Glass.Panel closing = appPanel;
         animateApp(false, () -> {
+            if (appPanel != closing) {
+                // bu arada başka bir Air uygulaması açıldı: sadece eskisini kaldır
+                if (closing != null && closing.getParent() == appLayer) appLayer.removeView(closing);
+                if (br != null && br != webCache) br.destroy();
+                return;
+            }
+            if (webCacheView != null && webCacheView.getParent() instanceof ViewGroup)
+                ((ViewGroup) webCacheView.getParent()).removeView(webCacheView);
             appLayer.removeAllViews();
             appLayer.setVisibility(View.GONE);
             appPanel = null;
             notesBox = null;
             lockPreview = null;
-            if (br != null) br.destroy();
+            if (br != null && br != webCache) br.destroy();
             if (from != null) from.setAlpha(1f);
             homeLayer.setScaleX(1f);
             homeLayer.setScaleY(1f);
@@ -3038,6 +3125,7 @@ public class MainActivity extends Activity {
         final float rad0 = r != null ? (r.width() * 0.24f) / sx0 : dp(40);
         final float rad1 = dp(34);
         ValueAnimator va = ValueAnimator.ofFloat(open ? 0f : 1f, open ? 1f : 0f);
+        if (!open) appAnim = va;
         va.setDuration(open ? 460 : 380);
         va.setInterpolator(open ? new Spring(0.84, 10.5) : new PathInterpolator(0.3f, 0f, 0.15f, 1f));
         va.addUpdateListener(x -> {
@@ -3058,11 +3146,14 @@ public class MainActivity extends Activity {
         });
         va.addListener(new AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(Animator a) {
+                if (appAnim == va) appAnim = null;
                 if (end != null) end.run();
             }
         });
         va.start();
     }
+
+    ValueAnimator appAnim;
 
     TextView pill(String s, int bg, int fg) {
         TextView t = text(s, 15, true);

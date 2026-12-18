@@ -61,8 +61,18 @@ class Panels {
     MediaController media;
     MediaController.Callback mediaCb;
 
+    final boolean overlay;
+    Runnable onHidden;
+    int forceW;
+
     Panels(MainActivity m) {
+        this(m, false);
+    }
+
+    /** overlay = true: başka uygulamaların üstünde, Air OS'un kendi penceresinde açılır. */
+    Panels(MainActivity m, boolean overlay) {
         this.m = m;
+        this.overlay = overlay;
         layer = new FrameLayout(m);
         layer.setVisibility(View.INVISIBLE);
         layer.setClickable(true);
@@ -72,9 +82,10 @@ class Panels {
         content = new FrameLayout(m);
         layer.addView(content, new FrameLayout.LayoutParams(-1, -1));
         layer.setOnClickListener(x -> close());
-        AirNotifService.onChange = () -> {
-            if (prog > 0.01f && type == NOTIF) buildNotif();
-        };
+    }
+
+    void notifChanged() {
+        if (prog > 0.01f && type == NOTIF) buildNotif();
     }
 
     boolean isOpen() {
@@ -95,7 +106,7 @@ class Panels {
 
     void prepare(int t) {
         type = t;
-        bg.dark = m.light ? 0x33FFFFFF : 0x80000000;
+        bg.dark = overlay ? (m.light ? 0xB3F2F2F7 : 0xC7060810) : (m.light ? 0x33FFFFFF : 0x80000000);
         bg.invalidate();
         if (t == NOTIF) buildNotif();
         else buildCC();
@@ -107,6 +118,7 @@ class Panels {
         bg.setAlpha(Math.min(1f, p * 1.3f));
         content.setAlpha(Math.max(0f, Math.min(1f, p * 1.6f - 0.1f)));
         content.setTranslationY(-(1f - p) * m.dp(150));
+        if (overlay) return;
         float s = 1f - 0.05f * p;
         m.homeLayer.setScaleX(s);
         m.homeLayer.setScaleY(s);
@@ -134,7 +146,7 @@ class Panels {
             }
         });
         anim.start();
-        m.setLightBars(m.light && target > 0f);
+        if (!overlay) m.setLightBars(m.light && target > 0f);
     }
 
     void close() {
@@ -155,6 +167,10 @@ class Panels {
         }
         media = null;
         layer.setVisibility(View.INVISIBLE);
+        if (overlay) {
+            if (onHidden != null) onHidden.run();
+            return;
+        }
         m.homeLayer.setScaleX(1f);
         m.homeLayer.setScaleY(1f);
         m.homeLayer.setAlpha(1f);
@@ -164,7 +180,7 @@ class Panels {
 
     boolean canCloseFrom(float y0) {
         if (type == CC) return true;
-        return notifScroll == null || !notifScroll.canScrollVertically(1) || y0 > m.root.getHeight() * 0.78f;
+        return notifScroll == null || !notifScroll.canScrollVertically(1) || y0 > (layer.getHeight() > 0 ? layer.getHeight() : m.root.getHeight()) * 0.78f;
     }
 
     // ================================================================ bildirimler
@@ -422,7 +438,7 @@ class Panels {
     void buildCC() {
         content.removeAllViews();
         final AirSettings as = m.airSet;
-        int w = m.root.getWidth();
+        int w = forceW > 0 ? forceW : layer.getWidth() > 0 ? layer.getWidth() : m.root.getWidth();
         int pad = m.dp(18), gap = m.dp(12);
         int u = (w - 2 * pad - 3 * gap) / 4;
         int big = 2 * u + gap;
@@ -469,7 +485,7 @@ class Panels {
         }), sl(u, gap));
         lb.addView(small("theme", !m.light, 0xFF1C1C1E, () -> {
             as.setTheme(m.light ? 1 : 0);
-            bg.dark = m.light ? 0x33FFFFFF : 0x80000000;
+            bg.dark = overlay ? (m.light ? 0xB3F2F2F7 : 0xC7060810) : (m.light ? 0x33FFFFFF : 0x80000000);
             bg.invalidate();
             refreshCC();
         }), new LinearLayout.LayoutParams(u, u));
@@ -523,6 +539,13 @@ class Panels {
 
     void openOwn(String id) {
         closeNow();
+        if (overlay) {
+            Intent i = new Intent(m, MainActivity.class);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            i.putExtra("airOpen", id);
+            m.startActivity(i);
+            return;
+        }
         MainActivity.AppItem a = m.byKey.get("airos:" + id);
         if (a != null) m.openInternal(a, null);
     }

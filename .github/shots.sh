@@ -4,6 +4,7 @@ cap(){ sleep "$2"; adb exec-out screencap -p > "shots/$1.png"; }
 A=com.straypex.airos/.MainActivity
 adb install -r AIROS-Launcher/app/build/outputs/apk/debug/app-debug.apk
 adb shell pm grant com.straypex.airos android.permission.READ_CALENDAR
+adb shell appops set com.straypex.airos SYSTEM_ALERT_WINDOW allow
 adb shell cmd notification allow_listener com.straypex.airos/com.straypex.airos.AirNotifService
 adb shell settings put secure enabled_accessibility_services com.straypex.airos/com.straypex.airos.AirAccess
 adb shell settings put secure accessibility_enabled 1
@@ -18,16 +19,39 @@ adb shell cmd notification post -S bigtext -t "Ahmet" t1 "Akşam Roblox oynuyor 
 adb shell cmd notification post -S bigtext -t "YouTube" t2 "Videon 1.000 görüntülemeye ulaştı"
 adb shell input keyevent KEYCODE_HOME
 sleep 3
-cap 0-home 1
+cap 1-ana-ekran 1
 adb logcat -c
-n=1
-for P in "148 877" "148 1476" "670 1476" "931 1476"; do
-  adb shell input tap $P
-  cap t$n-a 1.2
-  cap t$n-b 2.5
-  adb shell input keyevent KEYCODE_BACK
-  sleep 2
-  n=$((n+1))
-done
-adb logcat -d | grep -E "AndroidRuntime|FATAL|airos" | grep -vE "AirFps" | head -80
+# yarış testi: hesap makinesini aç, geri, hemen notları aç
+adb shell input tap 148 1476
+sleep 1.5
+adb shell input keyevent KEYCODE_BACK
+sleep 0.15
+adb shell input tap 670 1476
+cap 2-yaris-notlar 2.5
+adb shell input keyevent KEYCODE_BACK
+sleep 1.5
+# başka uygulamanın üstünden Air paneli
+adb shell am start -n com.google.android.deskclock/com.android.deskclock.DeskClock
+sleep 3
+adb shell input swipe 900 20 900 1500 450
+cap 3-uygulamada-kontrol-merkezi 1.5
+adb shell input swipe 540 2000 540 300 250
+sleep 1.5
+adb shell input swipe 200 20 200 1500 450
+cap 4-uygulamada-bildirimler 1.5
+adb shell input swipe 540 2000 540 300 250
+sleep 1.5
+cap 5-air-cizgisi 0.5
+# 3 tuşlu gezinme
+adb shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton || adb shell cmd overlay enable com.android.internal.systemui.navbar.threebutton
+sleep 4
+cap 6-air-tuslar 1
+adb shell input tap 540 2350
+cap 7-ana-tusu 2
+adb shell am start -n $A --es open immersive
+cap 8-tam-ekran 2.5
+sleep 5
+adb shell am start -n $A --es open emu
+cap 9-emulator 4
+adb logcat -d | grep -E "AndroidRuntime|FATAL EXCEPTION|at com.straypex" | head -40
 ls -la shots

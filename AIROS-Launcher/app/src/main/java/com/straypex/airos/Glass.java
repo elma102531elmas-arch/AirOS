@@ -8,7 +8,11 @@ import android.graphics.ColorMatrix;
 import android.graphics.ColorMatrixColorFilter;
 import android.graphics.LinearGradient;
 import android.graphics.Matrix;
+import android.graphics.BlurMaskFilter;
 import android.graphics.Paint;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
+import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.view.View;
@@ -78,19 +82,36 @@ final class Glass {
         private final RectF rf = new RectF(), rr = new RectF();
         private final Matrix m = new Matrix();
         private final int[] a = new int[2], o = new int[2];
-        private BitmapShader shader;
+        private BitmapShader shader, lensShader;
         private int ver = -1;
+        private final Paint lp = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        private final Paint cut = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint sp = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint ip = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Matrix lm = new Matrix();
+        private final RectF inner = new RectF(), ir = new RectF();
+        private final float den;
+        private float edge;
 
         Panel(Context c, float radius) {
             super(c);
             this.radius = radius;
             setWillNotDraw(false);
             float d = c.getResources().getDisplayMetrics().density;
+            den = d;
+            cut.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_OUT));
+            ip.setStyle(Paint.Style.STROKE);
+            ip.setStrokeWidth(Math.max(1f, d * 1.4f));
             rp.setStyle(Paint.Style.STROKE);
             rp.setStrokeWidth(Math.max(1f, d * 1.1f));
             ColorMatrix cm = new ColorMatrix();
             cm.setSaturation(1.6f);
             gp.setColorFilter(new ColorMatrixColorFilter(cm));
+            ColorMatrix lc = new ColorMatrix();
+            lc.setSaturation(1.9f);
+            ColorMatrix br = new ColorMatrix(new float[]{1.08f, 0, 0, 0, 6, 0, 1.08f, 0, 0, 6, 0, 0, 1.08f, 0, 6, 0, 0, 0, 1, 0});
+            lc.postConcat(br);
+            lp.setColorFilter(new ColorMatrixColorFilter(lc));
         }
 
         @Override
@@ -104,6 +125,19 @@ final class Glass {
                     new float[]{0f, 0.35f, 0.7f, 1f}, Shader.TileMode.CLAMP));
             hp.setShader(new LinearGradient(0, 0, 0, Math.max(1f, h * 0.55f),
                     0x2EFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
+            // kenar kırılması bandı
+            edge = Math.min(den * 16f, Math.min(w, h) * 0.2f);
+            inner.set(edge, edge, w - edge, h - edge);
+            cut.setMaskFilter(edge > 1f ? new BlurMaskFilter(edge * 0.75f, BlurMaskFilter.Blur.NORMAL) : null);
+            // sol üstte yumuşak parlama
+            sp.setShader(new RadialGradient(w * 0.18f, h * 0.05f, Math.max(1f, Math.max(w, h) * 0.75f),
+                    new int[]{0x2BFFFFFF, 0x0AFFFFFF, 0x00FFFFFF}, new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
+            // iç kenar ışığı (üst parlak, alt hafif)
+            float iw = ip.getStrokeWidth();
+            ir.set(iw * 1.6f, iw * 1.6f, w - iw * 1.6f, h - iw * 1.6f);
+            ip.setShader(new LinearGradient(0, 0, 0, Math.max(1, h),
+                    new int[]{0x40FFFFFF, 0x00FFFFFF, 0x00FFFFFF, 0x1FFFFFFF},
+                    new float[]{0f, 0.25f, 0.75f, 1f}, Shader.TileMode.CLAMP));
         }
 
         @Override
@@ -116,6 +150,8 @@ final class Glass {
                 if (ver != version || shader == null) {
                     shader = new BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
                     gp.setShader(shader);
+                    lensShader = new BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+                    lp.setShader(lensShader);
                     ver = version;
                 }
                 getLocationInWindow(a);
@@ -137,6 +173,17 @@ final class Glass {
                 m.postScale(1f / sx, 1f / sy);
                 shader.setLocalMatrix(m);
                 c.drawRoundRect(rf, r, r, gp);
+                if (rim && edge > den * 4f && getAlpha() > 0.02f) {
+                    // liquid glass: kenarlarda arka plan büyüyüp kırılıyor
+                    lm.set(m);
+                    lm.postScale(1.14f, 1.14f, w / 2f, h / 2f);
+                    lensShader.setLocalMatrix(lm);
+                    int sc = c.saveLayer(rf, null);
+                    c.drawRoundRect(rf, r, r, lp);
+                    float ri = Math.max(0f, r - edge);
+                    c.drawRoundRect(inner, ri, ri, cut);
+                    c.restoreToCount(sc);
+                }
             } else {
                 fp.setColor(0x66202838);
                 c.drawRoundRect(rf, r, r, fp);
@@ -146,7 +193,12 @@ final class Glass {
             fp.setColor((tintAlpha << 24) | 0x00FFFFFF);
             c.drawRoundRect(rf, r, r, fp);
             c.drawRoundRect(rf, r, r, hp);
-            if (rim) c.drawRoundRect(rr, r, r, rp);
+            if (rim) {
+                c.drawRoundRect(rf, r, r, sp);
+                float r2 = Math.max(0f, r - ip.getStrokeWidth() * 1.6f);
+                c.drawRoundRect(ir, r2, r2, ip);
+                c.drawRoundRect(rr, r, r, rp);
+            }
         }
     }
 }

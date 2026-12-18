@@ -803,8 +803,24 @@ class AirSettings {
 
     void nav(LinearLayout c) {
         LinearLayout g = groupTop(c, 10);
+        boolean acc = AirAccess.inst != null;
+        g.addView(m.row("Air gezinme çubuğu", m.sw(m.sp.getBoolean("airNav", true), on -> {
+            m.sp.edit().putBoolean("airNav", on).apply();
+            AirAccess.refreshBars();
+        })));
+        g.addView(m.row("Üstten Air paneli", m.sw(m.sp.getBoolean("airTop", true), on -> {
+            m.sp.edit().putBoolean("airTop", on).apply();
+            AirAccess.refreshBars();
+        })));
+        g.addView(m.note(acc
+                ? "Telefonun her yerinde Xiaomi çubukları yerine Air OS'unkiler çalışır. Üstten aşağı çek: sol taraf Bildirimler, sağ taraf Kontrol Merkezi."
+                : "Bunun için Erişilebilirlik'te \"Air OS\"u bir kere açman gerekiyor."));
+        if (!acc) g.addView(m.iconRow("gear", 0xFF0A84FF, "Erişilebilirliği aç", "", () -> m.safeStart(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))));
+
+        LinearLayout g2 = groupTop(c, 18);
         int nm = m.navMode();
-        g.addView(m.row("Gezinme", m.seg(new String[]{"3 Tuş", "Hareket"}, nm == 2 ? 1 : 0, m::openNavSettings)));
-        g.addView(m.note(nm == 2 ? "Şu an: hareketle gezinme açık." : nm == 1 ? "Şu an: 2 tuşlu gezinme açık." : "Şu an: 3 tuşlu gezinme açık."));
+        g2.addView(m.row("Telefonun gezinmesi", m.seg(new String[]{"3 Tuş", "Hareket"}, nm == 2 ? 1 : 0, m::openNavSettings)));
+        g2.addView(m.note((nm == 2 ? "Şu an: hareket. Air çizgisi gösterilir." : "Şu an: tuşlar. Air tuşları gösterilir.")
+                + " Air tuşları için 3 Tuş en iyisi."));
     }
 }

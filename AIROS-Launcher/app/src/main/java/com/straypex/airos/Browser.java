@@ -65,8 +65,68 @@ class Browser {
     Glyph searchG, reloadG, backG, fwdG, homeG, maskG, dotsG;
     ScrollView startPage;
 
+    static final int REQ_FILE = 4242;
+    static final String EMU_BASE = "https://emu.airos/";
+    android.webkit.ValueCallback<Uri[]> fileCb;
+    View customView;
+    WebChromeClient.CustomViewCallback customCb;
+
     Browser(MainActivity m) {
         this.m = m;
+    }
+
+    void pauseWeb() {
+        if (web != null) web.onPause();
+    }
+
+    void resumeWeb() {
+        if (web != null) web.onResume();
+    }
+
+    void onFile(int res, Intent data) {
+        if (fileCb == null) return;
+        Uri[] r = null;
+        if (res == android.app.Activity.RESULT_OK && data != null) {
+            if (data.getClipData() != null) {
+                int n = data.getClipData().getItemCount();
+                r = new Uri[n];
+                for (int i = 0; i < n; i++) r[i] = data.getClipData().getItemAt(i).getUri();
+            } else if (data.getData() != null) r = new Uri[]{data.getData()};
+        }
+        fileCb.onReceiveValue(r);
+        fileCb = null;
+    }
+
+    boolean exitFullscreen() {
+        if (customView == null) return false;
+        if (customCb != null) customCb.onCustomViewHidden();
+        hideCustom();
+        return true;
+    }
+
+    void hideCustom() {
+        if (customView == null) return;
+        if (customView.getParent() instanceof android.view.ViewGroup)
+            ((android.view.ViewGroup) customView.getParent()).removeView(customView);
+        customView = null;
+        customCb = null;
+        if (android.os.Build.VERSION.SDK_INT >= 30 && m.getWindow().getInsetsController() != null)
+            m.getWindow().getInsetsController().show(android.view.WindowInsets.Type.systemBars());
+        m.setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+    }
+
+    boolean isEmu() {
+        return web != null && web.getUrl() != null && web.getUrl().startsWith(EMU_BASE);
+    }
+
+    /** Air Emülatör: kendi oyun dosyanı (ROM) seçip tarayıcının içinde oynarsın. */
+    void openEmu() {
+        if (web == null) return;
+        hideStart();
+        bar.setText("Air Emülatör");
+        bar.clearFocus();
+        m.hideKb();
+        web.loadDataWithBaseURL(EMU_BASE, Emu.HTML, "text/html", "utf-8", null);
     }
 
     boolean dark() {
@@ -203,14 +263,14 @@ class Browser {
 
             @Override
             public void onPageStarted(WebView v, String url, Bitmap fav) {
-                if (!bar.hasFocus()) bar.setText(url);
+                if (!bar.hasFocus()) bar.setText(url != null && url.startsWith(EMU_BASE) ? "Air Emülatör" : url);
                 updateNav();
             }
 
             @Override
             public void onPageFinished(WebView v, String url) {
                 updateNav();
-                if (!incog && url != null && url.startsWith("http")) addTo("web_hist", v.getTitle(), url, 150);
+                if (!incog && url != null && url.startsWith("http") && !url.startsWith(EMU_BASE)) addTo("web_hist", v.getTitle(), url, 150);
             }
         });
         w.setWebChromeClient(new WebChromeClient() {
@@ -218,6 +278,48 @@ class Browser {
             public void onProgressChanged(WebView v, int p) {
                 progress.setAlpha(p >= 100 ? 0f : 1f);
                 progress.setScaleX(p / 100f);
+            }
+
+            @Override
+            public boolean onShowFileChooser(WebView v, android.webkit.ValueCallback<Uri[]> cb, FileChooserParams params) {
+                if (fileCb != null) fileCb.onReceiveValue(null);
+                fileCb = cb;
+                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType("*/*");
+                if (params != null && params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE)
+                    i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                try {
+                    m.startActivityForResult(i, REQ_FILE);
+                    return true;
+                } catch (Exception e) {
+                    fileCb = null;
+                    m.toast("Dosya seçici açılamadı");
+                    return false;
+                }
+            }
+
+            @Override
+            public void onShowCustomView(View view, CustomViewCallback cb) {
+                if (customView != null) {
+                    cb.onCustomViewHidden();
+                    return;
+                }
+                customView = view;
+                customCb = cb;
+                view.setBackgroundColor(Color.BLACK);
+                m.root.addView(view, new FrameLayout.LayoutParams(-1, -1));
+                if (android.os.Build.VERSION.SDK_INT >= 30 && m.getWindow().getInsetsController() != null) {
+                    m.getWindow().getInsetsController().setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                    m.getWindow().getInsetsController().hide(android.view.WindowInsets.Type.systemBars());
+                }
+                m.setRequestedOrientation(isEmu() ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                        : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_USER);
+            }
+
+            @Override
+            public void onHideCustomView() {
+                hideCustom();
             }
         });
         w.setDownloadListener((url, ua, cd, mime, len) -> {
@@ -364,6 +466,34 @@ class Browser {
             LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(-1, -2);
             hl.bottomMargin = m.dp(10);
             c.addView(hs, hl);
+        }
+
+        if (!incog) {
+            LinearLayout emu = m.hrow();
+            emu.setPadding(m.dp(16), m.dp(14), m.dp(16), m.dp(14));
+            GradientDrawable eg = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF0A84FF, 0xFF5E5CE6});
+            eg.setCornerRadius(m.dp(20));
+            emu.setBackground(eg);
+            Glyph pg = new Glyph(m, "pad", Color.WHITE, 0);
+            emu.addView(pg, new LinearLayout.LayoutParams(m.dp(34), m.dp(34)));
+            LinearLayout et = new LinearLayout(m);
+            et.setOrientation(LinearLayout.VERTICAL);
+            et.setPadding(m.dp(14), 0, 0, 0);
+            TextView e1 = m.text("Air Emülatör", 17, true);
+            e1.setTextColor(Color.WHITE);
+            et.addView(e1);
+            TextView e2 = m.text("NES, SNES, GBA, N64, DS, PS1 oyunlarını burada oyna", 12.5f, false);
+            e2.setTextColor(0xD9FFFFFF);
+            et.addView(e2);
+            emu.addView(et, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            TextView ar = m.text("›", 26, false);
+            ar.setTextColor(Color.WHITE);
+            emu.addView(ar);
+            emu.setStateListAnimator(m.pressAnim(0.96f));
+            emu.setOnClickListener(x -> openEmu());
+            LinearLayout.LayoutParams el = new LinearLayout.LayoutParams(-1, LinearLayout.LayoutParams.WRAP_CONTENT);
+            el.topMargin = m.dp(8);
+            c.addView(emu, el);
         }
 
         label(c, "Favoriler", fg);
@@ -565,6 +695,7 @@ class Browser {
     }
 
     void destroy() {
+        hideCustom();
         if (web != null) {
             web.stopLoading();
             if (incog) {
