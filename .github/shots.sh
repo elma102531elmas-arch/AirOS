@@ -18,10 +18,16 @@ adb shell cmd notification post -S bigtext -t "Ahmet" t1 "Akşam Roblox oynuyor 
 adb shell cmd notification post -S bigtext -t "YouTube" t2 "Videon 1.000 görüntülemeye ulaştı"
 adb shell input keyevent KEYCODE_HOME
 sleep 3
-adb shell screenrecord --time-limit 6 --bit-rate 8000000 /sdcard/boot.mp4 &
-sleep 0.5
-adb shell am start -n $A --es open boot
-cap 1-acilis 1.9
-wait
-adb pull /sdcard/boot.mp4 shots/boot.mp4
+cap 0-home 1
+adb logcat -c
+n=1
+for P in "148 877" "148 1476" "670 1476" "931 1476"; do
+  adb shell input tap $P
+  cap t$n-a 1.2
+  cap t$n-b 2.5
+  adb shell input keyevent KEYCODE_BACK
+  sleep 2
+  n=$((n+1))
+done
+adb logcat -d | grep -E "AndroidRuntime|FATAL|airos" | grep -vE "AirFps" | head -80
 ls -la shots
