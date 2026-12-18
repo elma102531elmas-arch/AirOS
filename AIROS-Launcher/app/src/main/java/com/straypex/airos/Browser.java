@@ -281,6 +281,12 @@ class Browser {
             }
 
             @Override
+            public boolean onConsoleMessage(android.webkit.ConsoleMessage cm) {
+                android.util.Log.i("AirWeb", cm.message() + " @" + cm.lineNumber());
+                return true;
+            }
+
+            @Override
             public boolean onShowFileChooser(WebView v, android.webkit.ValueCallback<Uri[]> cb, FileChooserParams params) {
                 if (fileCb != null) fileCb.onReceiveValue(null);
                 fileCb = cb;

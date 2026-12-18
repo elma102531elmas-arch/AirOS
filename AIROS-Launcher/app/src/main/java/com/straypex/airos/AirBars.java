@@ -114,6 +114,7 @@ class AirBars {
         try {
             wm.addView(probe, pp);
         } catch (Exception e) {
+            android.util.Log.w("AirBars", "probe", e);
             probe = null;
         }
         update();
@@ -163,6 +164,7 @@ class AirBars {
 
     /** Pencereleri duruma göre ekler, günceller ya da gizler. */
     void update() {
+        android.util.Log.i("AirBars", "update statusVis=" + statusVis + " navVis=" + navVis + " statusH=" + statusH + " navB=" + navB + " L=" + navL + " R=" + navR + " locked=" + locked);
         // üst şerit
         boolean wantTop = topOn() && statusVis && !locked;
         if (wantTop) {
@@ -171,6 +173,7 @@ class AirBars {
                 try {
                     wm.addView(top, lp(ACC, -1, statusH, 0, Gravity.TOP | Gravity.LEFT));
                 } catch (Exception e) {
+                    android.util.Log.w("AirBars", "top", e);
                     top = null;
                 }
             } else {
@@ -204,6 +207,7 @@ class AirBars {
                 try {
                     wm.addView(nav, lp(ACC, w, h, flags, gravity));
                 } catch (Exception e) {
+                    android.util.Log.w("AirBars", "nav", e);
                     nav = null;
                 }
             } else {

@@ -819,7 +819,14 @@ public class MainActivity extends Activity {
         menuLayer.setOnClickListener(x -> dismissMenu());
         root.addView(menuLayer, new FrameLayout.LayoutParams(MATCH, MATCH));
 
-        appLayer = new FrameLayout(this);
+        appLayer = new FrameLayout(this) {
+            @Override
+            public boolean dispatchTouchEvent(MotionEvent e) {
+                // kapanırken dokunuşlar ana ekrana geçsin
+                if (appOpen == null) return false;
+                return super.dispatchTouchEvent(e);
+            }
+        };
         appLayer.setVisibility(View.GONE);
         appLayer.setClickable(true);
         root.addView(appLayer, root.indexOfChild(menuLayer), new FrameLayout.LayoutParams(MATCH, MATCH));

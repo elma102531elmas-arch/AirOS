@@ -34,6 +34,7 @@ public class AirAccess extends AccessibilityService {
     @Override
     protected void onServiceConnected() {
         inst = this;
+        android.util.Log.i("AirBars", "service connected");
         AirCrash.install(this);
         bars = new AirBars(this);
         bars.start();
