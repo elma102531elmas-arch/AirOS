@@ -294,6 +294,7 @@ class AirBars {
                 return;
             }
         }
+        android.util.Log.i("AirBars", "beginPull type=" + type);
         if (panels.anim != null) panels.anim.cancel();
         panels.forceW = (int) screenW;
         panels.prepare(type);
@@ -301,6 +302,7 @@ class AirBars {
     }
 
     void closePanelNow() {
+        android.util.Log.i("AirBars", "closePanel host=" + (host != null));
         final View h = host;
         host = null;
         MainActivity m = MainActivity.inst;
@@ -330,6 +332,7 @@ class AirBars {
                     x0 = e.getRawX();
                     y0 = e.getRawY();
                     pulling = false;
+                    android.util.Log.i("AirBars", "strip down x=" + x0);
                     return true;
                 case MotionEvent.ACTION_MOVE: {
                     float dy = e.getRawY() - y0;
@@ -349,6 +352,7 @@ class AirBars {
                         float sw = svc.getResources().getDisplayMetrics().widthPixels;
                         type = x0 < sw / 2f ? Panels.NOTIF : Panels.CC;
                         replaceUntil = android.os.SystemClock.uptimeMillis() + 3000;
+                        android.util.Log.i("AirBars", "pilfer -> air panel type=" + type);
                         beginPull(type, sw);
                         if (panels != null) panels.animateTo(1f, 0f);
                         if (Build.VERSION.SDK_INT >= 31) {
