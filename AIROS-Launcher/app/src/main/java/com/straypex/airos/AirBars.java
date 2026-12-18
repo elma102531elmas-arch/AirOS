@@ -49,6 +49,14 @@ class AirBars {
     boolean statusVis = true, navVis = true;
     int statusH, navB, navL, navR;
     boolean locked;
+    long replaceUntil;
+
+    /** Sistem paneli (Xiaomi / Android) parmağı bizden çaldıysa onu kapat; yerine Air paneli açık. */
+    void dismissShade() {
+        if (android.os.SystemClock.uptimeMillis() > replaceUntil) return;
+        if (Build.VERSION.SDK_INT >= 31) svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE);
+        else svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);
+    }
 
     AirBars(AccessibilityService s) {
         svc = s;
@@ -143,6 +151,7 @@ class AirBars {
             nv = sv;
             nb = gestureH();
         }
+        if (full && !locked && android.os.SystemClock.uptimeMillis() < replaceUntil) dismissShade();
         // kendi panelimiz açıkken, parmak şeritteyken ya da sistem paneli açıkken durum çubuğu kararını değiştirme
         if (host != null || full || (top != null && top.pulling)) sv = statusVis;
         if (host != null || full) {
@@ -265,7 +274,6 @@ class AirBars {
 
     void beginPull(int type, float screenW) {
         MainActivity m = MainActivity.inst;
-        android.util.Log.i("AirBars", "beginPull type=" + type + " m=" + (m != null));
         if (m == null) {
             svc.performGlobalAction(type == Panels.CC ? AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS
                     : AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS);
@@ -322,7 +330,6 @@ class AirBars {
                     x0 = e.getRawX();
                     y0 = e.getRawY();
                     pulling = false;
-                    android.util.Log.i("AirBars", "strip down " + x0);
                     return true;
                 case MotionEvent.ACTION_MOVE: {
                     float dy = e.getRawY() - y0;
@@ -337,7 +344,22 @@ class AirBars {
                 }
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL: {
-                    android.util.Log.i("AirBars", "strip " + (e.getActionMasked() == MotionEvent.ACTION_UP ? "up" : "cancel") + " dy=" + (e.getRawY() - y0) + " pulling=" + pulling);
+                    if (!pulling && e.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+                        // sistem parmağı aldı (Xiaomi / Android paneli açılmaya başladı): Air paneli aç, sistemi kapat
+                        float sw = svc.getResources().getDisplayMetrics().widthPixels;
+                        type = x0 < sw / 2f ? Panels.NOTIF : Panels.CC;
+                        replaceUntil = android.os.SystemClock.uptimeMillis() + 3000;
+                        beginPull(type, sw);
+                        if (panels != null) panels.animateTo(1f, 0f);
+                        if (Build.VERSION.SDK_INT >= 31) {
+                            ui.postDelayed(AirBars.this::dismissShade, 200);
+                            ui.postDelayed(AirBars.this::dismissShade, 650);
+                            ui.postDelayed(AirBars.this::dismissShade, 1300);
+                        }
+                        vt.recycle();
+                        vt = null;
+                        return true;
+                    }
                     if (pulling && panels != null) {
                         vt.computeCurrentVelocity(1000);
                         float v = vt.getYVelocity();
