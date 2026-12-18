@@ -107,7 +107,7 @@ class AirBars {
             scr.set(0, 0, pt.x, pt.y);
         }
         int W = scr.width(), H = scr.height();
-        boolean sv = false, nv = false;
+        boolean sv = false, nv = false, full = false;
         int nb = 0, nl = 0, nr = 0;
         android.graphics.Rect b = new android.graphics.Rect();
         for (android.view.accessibility.AccessibilityWindowInfo w : wins) {
@@ -115,6 +115,10 @@ class AirBars {
             w.getBoundsInScreen(b);
             int bw = b.width(), bh = b.height();
             if (bw <= 0 || bh <= 0) continue;
+            if (bw >= W * 0.9f && bh >= H * 0.85f) {
+                full = true; // sistem paneli / kilit ekranı açık
+                continue;
+            }
             if (b.top <= 0 && bw >= W * 0.9f && bh <= Math.max(statusH * 1.6f, dp(60))) {
                 sv = true;
                 if (bh > dp(12)) statusH = bh;
@@ -127,6 +131,14 @@ class AirBars {
                 if (b.left <= 0) nl = t;
                 else if (b.right >= W) nr = t;
             }
+        }
+        // kendi panelimiz açıkken, parmak şeritteyken ya da sistem paneli açıkken durum çubuğu kararını değiştirme
+        if (host != null || full || (top != null && top.pulling)) sv = statusVis;
+        if (host != null || full) {
+            nv = navVis;
+            nb = navB;
+            nl = navL;
+            nr = navR;
         }
         if (sv != statusVis || nv != navVis || nb != navB || nl != navL || nr != navR) {
             statusVis = sv;
@@ -242,6 +254,7 @@ class AirBars {
 
     void beginPull(int type, float screenW) {
         MainActivity m = MainActivity.inst;
+        android.util.Log.i("AirBars", "beginPull type=" + type + " m=" + (m != null));
         if (m == null) {
             svc.performGlobalAction(type == Panels.CC ? AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS
                     : AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS);
@@ -298,6 +311,7 @@ class AirBars {
                     x0 = e.getRawX();
                     y0 = e.getRawY();
                     pulling = false;
+                    android.util.Log.i("AirBars", "strip down " + x0);
                     return true;
                 case MotionEvent.ACTION_MOVE: {
                     float dy = e.getRawY() - y0;
