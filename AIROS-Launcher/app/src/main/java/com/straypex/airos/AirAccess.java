@@ -39,6 +39,9 @@ public class AirAccess extends AccessibilityService {
         bars = new AirBars(this);
         bars.start();
         bars.refreshLock();
+        try {
+            bars.scan(getWindows());
+        } catch (Exception ignored) { }
         IntentFilter f = new IntentFilter();
         f.addAction(Intent.ACTION_SCREEN_OFF);
         f.addAction(Intent.ACTION_SCREEN_ON);
@@ -50,7 +53,14 @@ public class AirAccess extends AccessibilityService {
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
-        if (event == null || event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
+        if (event == null) return;
+        if (bars != null && (event.getEventType() == AccessibilityEvent.TYPE_WINDOWS_CHANGED
+                || event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)) {
+            try {
+                bars.scan(getWindows());
+            } catch (Exception ignored) { }
+        }
+        if (event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
         if (bars != null && bars.locked) bars.refreshLock();
         CharSequence p = event.getPackageName();
         if (p != null) GameBoost.onWindow(this, p.toString());

@@ -93,31 +93,49 @@ class AirBars {
     static final int ACC = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY;
 
     void start() {
-        // Sistem çubuklarının görünüp görünmediğini öğrenmek için görünmez bir pencere
-        probe = new View(svc);
-        int pt = Settings.canDrawOverlays(svc) ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY : ACC;
-        WindowManager.LayoutParams pp = lp(pt, -1, -1, WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE, Gravity.TOP | Gravity.LEFT);
-        if (Build.VERSION.SDK_INT >= 30) {
-            probe.setOnApplyWindowInsetsListener((v, ins) -> {
-                statusVis = ins.isVisible(WindowInsets.Type.statusBars());
-                navVis = ins.isVisible(WindowInsets.Type.navigationBars());
-                android.graphics.Insets s = ins.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars());
-                android.graphics.Insets n = ins.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars());
-                if (s.top > 0) statusH = s.top;
-                navB = n.bottom;
-                navL = n.left;
-                navR = n.right;
-                ui.post(this::update);
-                return ins;
-            });
-        }
-        try {
-            wm.addView(probe, pp);
-        } catch (Exception e) {
-            android.util.Log.w("AirBars", "probe", e);
-            probe = null;
-        }
         update();
+    }
+
+    /** Ekrandaki sistem pencerelerine bakar: durum çubuğu ve gezinme çubuğu görünüyor mu, nerede? */
+    void scan(java.util.List<android.view.accessibility.AccessibilityWindowInfo> wins) {
+        if (wins == null || wins.isEmpty()) return;
+        android.graphics.Rect scr = new android.graphics.Rect();
+        if (Build.VERSION.SDK_INT >= 30) scr.set(wm.getCurrentWindowMetrics().getBounds());
+        else {
+            android.graphics.Point pt = new android.graphics.Point();
+            wm.getDefaultDisplay().getRealSize(pt);
+            scr.set(0, 0, pt.x, pt.y);
+        }
+        int W = scr.width(), H = scr.height();
+        boolean sv = false, nv = false;
+        int nb = 0, nl = 0, nr = 0;
+        android.graphics.Rect b = new android.graphics.Rect();
+        for (android.view.accessibility.AccessibilityWindowInfo w : wins) {
+            if (w.getType() != android.view.accessibility.AccessibilityWindowInfo.TYPE_SYSTEM) continue;
+            w.getBoundsInScreen(b);
+            int bw = b.width(), bh = b.height();
+            if (bw <= 0 || bh <= 0) continue;
+            if (b.top <= 0 && bw >= W * 0.9f && bh <= Math.max(statusH * 1.6f, dp(60))) {
+                sv = true;
+                if (bh > dp(12)) statusH = bh;
+            } else if (b.bottom >= H && bw >= W * 0.9f && bh <= dp(80) && b.top > H / 2) {
+                nv = true;
+                nb = bh >= dp(10) ? bh : (navB > 0 ? navB : bh);
+            } else if (bh >= H * 0.9f && bw <= dp(80)) {
+                nv = true;
+                int t = bw >= dp(10) ? bw : Math.max(navL, navR);
+                if (b.left <= 0) nl = t;
+                else if (b.right >= W) nr = t;
+            }
+        }
+        if (sv != statusVis || nv != navVis || nb != navB || nl != navL || nr != navR) {
+            statusVis = sv;
+            navVis = nv;
+            navB = nb;
+            navL = nl;
+            navR = nr;
+            update();
+        }
     }
 
     void stop() {
@@ -171,15 +189,15 @@ class AirBars {
             if (top == null) {
                 top = new TopStrip(svc);
                 try {
-                    wm.addView(top, lp(ACC, -1, statusH, 0, Gravity.TOP | Gravity.LEFT));
+                    wm.addView(top, lp(ACC, -1, statusH - 1, 0, Gravity.TOP | Gravity.LEFT));
                 } catch (Exception e) {
                     android.util.Log.w("AirBars", "top", e);
                     top = null;
                 }
             } else {
                 WindowManager.LayoutParams p = (WindowManager.LayoutParams) top.getLayoutParams();
-                if (p != null && p.height != statusH) {
-                    p.height = statusH;
+                if (p != null && p.height != statusH - 1) {
+                    p.height = statusH - 1;
                     try { wm.updateViewLayout(top, p); } catch (Exception ignored) { }
                 }
                 top.setVisibility(View.VISIBLE);
@@ -196,7 +214,7 @@ class AirBars {
         if (wantNav) {
             boolean buttons = thick >= dp(36);
             int gravity = side ? (navR > 0 ? Gravity.RIGHT : Gravity.LEFT) | Gravity.TOP : Gravity.BOTTOM | Gravity.LEFT;
-            int w = side ? thick : -1, h = side ? -1 : thick;
+            int w = side ? thick - 1 : -1, h = side ? -1 : thick - 1;
             if (nav != null && (nav.buttons != buttons || nav.vertical != side || nav.thick != thick)) {
                 rm(nav);
                 nav = null;
